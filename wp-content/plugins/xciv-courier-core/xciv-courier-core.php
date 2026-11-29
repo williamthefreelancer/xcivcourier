@@ -2,7 +2,7 @@
 /**
  * Plugin Name: XCIV Courier Core
  * Description: Ops dashboard, lead-rider modes, hubs, live delivery fare (Distance Matrix / geofences), and lead-rider map for XCIV Courier.
- * Version: 1.0.3
+ * Version: 1.2.0
  * Author: XCIV
  * Text Domain: xciv-courier-core
  * Requires at least: 6.4

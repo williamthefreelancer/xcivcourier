@@ -1,29 +1,23 @@
-# XCIV Courier — DreamHost deploy
+# XCIV Courier — production deploy
 
-Rsync deploy mirrors Super XCIV (`.github/workflows/deploy.yml`).
+Deploys to **xcivcourier.com** over SFTP (GitHub Actions).
 
-## Prerequisites
+## Secrets
 
-1. DreamHost VPS user `superxcivapp` on `vps72256.dreamhostps.com` (already used by superninetyfour.com).
-2. **New domain / WP site** for XCIV Courier (not superninetyfour.com). Today the VPS home only has `superninetyfour.com`.
-3. GitHub repo with Actions secrets:
-
-| Secret | Example |
+| Secret | Purpose |
 |--------|---------|
-| `DREAMHOST_HOST` | `vps72256.dreamhostps.com` |
-| `DREAMHOST_USERNAME` | `superxcivapp` |
-| `DREAMHOST_SSH_KEY` | Deploy private key |
-| `DREAMHOST_THEME_PATH` | `/home/superxcivapp/{DOMAIN}/wp-content/themes/xciv-courier` |
-
-4. Copy Stripe / SMS Alert / Mapbox constants into the live `wp-config.php`.
+| `FTP_SERVER` | SFTP host |
+| `FTP_USERNAME` | SFTP user |
+| `FTP_PASSWORD` | SFTP password |
+| `FTP_REMOTE_PATH` | WordPress root on the server |
 
 ## What ships
 
 - `wp-content/themes/xciv-courier/`
-- `wp-content/plugins/xciv-courier-core/` (excludes `node_modules/`)
+- `wp-content/plugins/xciv-courier-core/` (`node_modules/` removed before upload)
 
-Push to `main` (or run **Deploy** via workflow_dispatch) after secrets are set.
+Push to `main` (or run **Deploy to xcivcourier.com** via workflow_dispatch).
 
 ## Local
 
-Continue developing against XAMPP at `http://localhost/xciv-courier`.
+XAMPP: `http://localhost/xciv-courier`
