@@ -51,6 +51,33 @@ function xciv_core_admin_menu(): void {
 		'xciv-courier-map',
 		'xciv_core_render_map_page'
 	);
+
+	add_submenu_page(
+		'xciv-courier',
+		__( 'Delivery fare', 'xciv-courier-core' ),
+		__( 'Delivery fare', 'xciv-courier-core' ),
+		'manage_options',
+		'xciv-courier-fare',
+		'xciv_core_render_fare_page'
+	);
+
+	add_submenu_page(
+		'xciv-courier',
+		__( 'Dispatch', 'xciv-courier-core' ),
+		__( 'Dispatch', 'xciv-courier-core' ),
+		'manage_options',
+		'xciv-courier-dispatch',
+		'xciv_core_render_dispatch_page'
+	);
+
+	add_submenu_page(
+		'xciv-courier',
+		__( 'Venues', 'xciv-courier-core' ),
+		__( 'Venues', 'xciv-courier-core' ),
+		'manage_options',
+		'xciv-courier-venues',
+		'xciv_core_render_venues_page'
+	);
 }
 add_action( 'admin_menu', 'xciv_core_admin_menu' );
 
@@ -70,6 +97,33 @@ function xciv_core_admin_assets( string $hook ): void {
 		array(),
 		XCIV_CORE_VERSION
 	);
+
+	if ( strpos( $hook, 'xciv-courier-dispatch' ) !== false || $hook === 'toplevel_page_xciv-courier' ) {
+		wp_enqueue_script(
+			'xciv-core-dispatch',
+			XCIV_CORE_URI . 'assets/js/dispatch.js',
+			array(),
+			XCIV_CORE_VERSION,
+			true
+		);
+		wp_localize_script(
+			'xciv-core-dispatch',
+			'xcivDispatch',
+			array(
+				'restUrl' => esc_url_raw( rest_url( 'xciv/v1/' ) ),
+				'nonce'   => wp_create_nonce( 'wp_rest' ),
+				'stages'  => function_exists( 'xciv_booking_status_stages' ) ? xciv_booking_status_stages() : array(),
+				'i18n'    => array(
+					'assign'  => __( 'Assign me', 'xciv-courier-core' ),
+					'ping'    => __( 'Ping GPS', 'xciv-courier-core' ),
+					'saved'   => __( 'Updated', 'xciv-courier-core' ),
+					'error'   => __( 'Request failed', 'xciv-courier-core' ),
+					'thread'  => __( 'Send', 'xciv-courier-core' ),
+					'empty'   => __( 'No open bookings.', 'xciv-courier-core' ),
+				),
+			)
+		);
+	}
 }
 add_action( 'admin_enqueue_scripts', 'xciv_core_admin_assets' );
 
@@ -147,6 +201,14 @@ function xciv_core_admin_shell( string $title, string $active, callable $body ):
 			'label' => __( 'Dashboard', 'xciv-courier-core' ),
 			'url'   => admin_url( 'admin.php?page=xciv-courier' ),
 		),
+		'dispatch'  => array(
+			'label' => __( 'Dispatch', 'xciv-courier-core' ),
+			'url'   => admin_url( 'admin.php?page=xciv-courier-dispatch' ),
+		),
+		'venues'    => array(
+			'label' => __( 'Venues', 'xciv-courier-core' ),
+			'url'   => admin_url( 'admin.php?page=xciv-courier-venues' ),
+		),
 		'rider'     => array(
 			'label' => __( 'Lead Rider', 'xciv-courier-core' ),
 			'url'   => admin_url( 'admin.php?page=xciv-courier-rider' ),
@@ -154,6 +216,10 @@ function xciv_core_admin_shell( string $title, string $active, callable $body ):
 		'map'       => array(
 			'label' => __( 'Map', 'xciv-courier-core' ),
 			'url'   => admin_url( 'admin.php?page=xciv-courier-map' ),
+		),
+		'fare'      => array(
+			'label' => __( 'Delivery fare', 'xciv-courier-core' ),
+			'url'   => admin_url( 'admin.php?page=xciv-courier-fare' ),
 		),
 	);
 	?>
@@ -218,6 +284,20 @@ function xciv_core_render_dashboard(): void {
 				</article>
 			</section>
 
+			<section class="xciv-admin__card xciv-admin__dispatch" data-xciv-dispatch>
+				<div class="xciv-admin__dispatch-head">
+					<h2><?php esc_html_e( 'Live dispatch queue', 'xciv-courier-core' ); ?></h2>
+					<p>
+						<a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=xciv-courier-dispatch' ) ); ?>">
+							<?php esc_html_e( 'Open full board', 'xciv-courier-core' ); ?>
+						</a>
+					</p>
+				</div>
+				<div data-xciv-dispatch-list class="xciv-dispatch-list">
+					<p class="xciv-dispatch-empty"><?php esc_html_e( 'Loading…', 'xciv-courier-core' ); ?></p>
+				</div>
+			</section>
+
 			<section class="xciv-admin__grid">
 				<article class="xciv-admin__card">
 					<h2><?php esc_html_e( 'Lead rider modes', 'xciv-courier-core' ); ?></h2>
@@ -271,6 +351,16 @@ function xciv_core_render_dashboard(): void {
 						<li class="is-on"><?php echo esc_html( (string) ( $ff['default_mode'] ?? 'delivery' ) ); ?></li>
 						<li class="is-on"><?php echo esc_html( (string) ( $ff['default_hub'] ?? 'ucity' ) ); ?></li>
 					</ul>
+				</article>
+
+				<article class="xciv-admin__card">
+					<h2><?php esc_html_e( 'Delivery fare', 'xciv-courier-core' ); ?></h2>
+					<p><?php esc_html_e( 'Live hub → venue quotes (Distance Matrix when keyed), free-radius geofence, optional zone surcharges.', 'xciv-courier-core' ); ?></p>
+					<p>
+						<a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=xciv-courier-fare' ) ); ?>">
+							<?php esc_html_e( 'Configure fare', 'xciv-courier-core' ); ?>
+						</a>
+					</p>
 				</article>
 			</section>
 			<?php
@@ -562,6 +652,328 @@ function xciv_core_render_map_page(): void {
 				<?php submit_button( __( 'Save map settings', 'xciv-courier-core' ) ); ?>
 			</form>
 			<?php
+		}
+	);
+}
+
+/**
+ * Hidden inputs that preserve lead rider / map / hubs / fulfillment when saving fare-only form.
+ *
+ * @param array<string, mixed> $settings Full settings.
+ */
+function xciv_core_fare_page_preserve_fields( array $settings ): void {
+	$lr  = is_array( $settings['lead_rider'] ?? null ) ? $settings['lead_rider'] : array();
+	$map = is_array( $settings['map'] ?? null ) ? $settings['map'] : array();
+	$ff  = is_array( $settings['fulfillment'] ?? null ) ? $settings['fulfillment'] : array();
+
+	echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[lead_rider][default_mode]" value="' . esc_attr( (string) ( $lr['default_mode'] ?? 'car' ) ) . '">';
+	foreach ( array( 'car', 'tricycle', 'rideshare' ) as $mode ) {
+		if ( ! empty( $lr['modes'][ $mode ] ) ) {
+			echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[lead_rider][modes][' . esc_attr( $mode ) . ']" value="1">';
+		}
+	}
+	$preserve = array(
+		'tricycle_max_kg',
+		'tricycle_max_liters',
+		'tricycle_max_miles',
+		'rideshare_max_l',
+		'rideshare_max_w',
+		'rideshare_max_h',
+		'rideshare_surge_min',
+		'car_max_miles',
+		'notes_tricycle',
+		'notes_rideshare',
+		'base_address',
+		'base_lat',
+		'base_lng',
+		'base_public_label',
+		'base_public_zip',
+	);
+	foreach ( $preserve as $key ) {
+		echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[lead_rider][' . esc_attr( $key ) . ']" value="' . esc_attr( (string) ( $lr[ $key ] ?? '' ) ) . '">';
+	}
+	foreach ( array( 'tricycle_helmet', 'tricycle_rain_pause', 'rideshare_cabin_only', 'rideshare_no_drive' ) as $flag ) {
+		if ( ! empty( $lr[ $flag ] ) ) {
+			echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[lead_rider][' . esc_attr( $flag ) . ']" value="1">';
+		}
+	}
+
+	foreach ( array( 'provider', 'mapbox_token', 'mapbox_style', 'center_lat', 'center_lng', 'zoom' ) as $key ) {
+		echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[map][' . esc_attr( $key ) . ']" value="' . esc_attr( (string) ( $map[ $key ] ?? '' ) ) . '">';
+	}
+	foreach ( array( 'show_hubs', 'show_venues', 'show_radius' ) as $flag ) {
+		if ( ! empty( $map[ $flag ] ) ) {
+			echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[map][' . esc_attr( $flag ) . ']" value="1">';
+		}
+	}
+
+	echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[fulfillment][default_mode]" value="' . esc_attr( (string) ( $ff['default_mode'] ?? 'delivery' ) ) . '">';
+	echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[fulfillment][default_hub]" value="' . esc_attr( (string) ( $ff['default_hub'] ?? 'ucity' ) ) . '">';
+
+	foreach ( (array) ( $settings['hubs'] ?? array() ) as $i => $hub ) {
+		if ( ! is_array( $hub ) ) {
+			continue;
+		}
+		foreach ( array( 'id', 'label', 'zip', 'lat', 'lng' ) as $key ) {
+			echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[hubs][' . (int) $i . '][' . esc_attr( $key ) . ']" value="' . esc_attr( (string) ( $hub[ $key ] ?? '' ) ) . '">';
+		}
+		if ( ! isset( $hub['pickup_enabled'] ) || ! empty( $hub['pickup_enabled'] ) ) {
+			echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[hubs][' . (int) $i . '][pickup_enabled]" value="1">';
+		}
+	}
+}
+
+/**
+ * Delivery fare settings page.
+ */
+function xciv_core_render_fare_page(): void {
+	xciv_core_admin_shell(
+		__( 'Delivery fare', 'xciv-courier-core' ),
+		'fare',
+		static function (): void {
+			$settings = xciv_core_settings();
+			$fare     = function_exists( 'xciv_fare_settings' ) ? xciv_fare_settings() : array();
+			$pickups  = function_exists( 'xciv_fare_fixed_pickups' ) ? xciv_fare_fixed_pickups() : array();
+			$dropoffs = function_exists( 'xciv_fare_fixed_dropoffs' ) ? xciv_fare_fixed_dropoffs() : array();
+			$geos     = is_array( $fare['geofences'] ?? null ) ? $fare['geofences'] : array();
+			$tiers    = is_array( $fare['tiers'] ?? null ) ? $fare['tiers'] : array();
+			$opt      = XCIV_CORE_OPTION;
+			?>
+			<form method="post" action="options.php" class="xciv-admin__form">
+				<?php
+				settings_fields( 'xciv_core' );
+				xciv_core_fare_page_preserve_fields( $settings );
+				?>
+
+				<section class="xciv-admin__card">
+					<h2><?php esc_html_e( 'Live distance', 'xciv-courier-core' ); ?></h2>
+					<p class="description"><?php esc_html_e( 'Uses Google Distance Matrix when a key is set; otherwise haversine from hub → venue. Enable Distance Matrix API on the key.', 'xciv-courier-core' ); ?></p>
+					<label class="xciv-admin__check">
+						<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[fare][prefer_live]" value="1" <?php checked( ! empty( $fare['prefer_live'] ) ); ?>>
+						<?php esc_html_e( 'Prefer live Google road miles / duration', 'xciv-courier-core' ); ?>
+					</label>
+					<p><label><?php esc_html_e( 'Google Maps API key (server)', 'xciv-courier-core' ); ?><br>
+						<input type="text" class="large-text" name="<?php echo esc_attr( $opt ); ?>[fare][google_maps_key]" value="<?php echo esc_attr( (string) ( $fare['google_maps_key'] ?? '' ) ); ?>" autocomplete="off" placeholder="AIza…">
+					</label></p>
+					<p class="description"><?php esc_html_e( 'Or define XCIV_GOOGLE_MAPS_KEY in wp-config.php (wins over this field).', 'xciv-courier-core' ); ?></p>
+				</section>
+
+				<section class="xciv-admin__card">
+					<h2><?php esc_html_e( 'Pricing', 'xciv-courier-core' ); ?></h2>
+					<p class="description"><?php esc_html_e( 'Free within hub radius; beyond that: base + per-mile (or tiers) + per-minute, floored at min fee.', 'xciv-courier-core' ); ?></p>
+					<p>
+						<label><?php esc_html_e( 'Base fare ($)', 'xciv-courier-core' ); ?><br>
+							<input type="number" step="0.01" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][base]" value="<?php echo esc_attr( (string) ( $fare['base'] ?? 5 ) ); ?>">
+						</label>
+						&nbsp;
+						<label><?php esc_html_e( 'Per mile ($)', 'xciv-courier-core' ); ?><br>
+							<input type="number" step="0.01" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][per_mile]" value="<?php echo esc_attr( (string) ( $fare['per_mile'] ?? 1.5 ) ); ?>">
+						</label>
+						&nbsp;
+						<label><?php esc_html_e( 'Per minute ($)', 'xciv-courier-core' ); ?><br>
+							<input type="number" step="0.01" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][per_minute]" value="<?php echo esc_attr( (string) ( $fare['per_minute'] ?? 0 ) ); ?>">
+						</label>
+						&nbsp;
+						<label><?php esc_html_e( 'Min paid fee ($)', 'xciv-courier-core' ); ?><br>
+							<input type="number" step="0.01" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][min_fee]" value="<?php echo esc_attr( (string) ( $fare['min_fee'] ?? 8 ) ); ?>">
+						</label>
+					</p>
+					<p>
+						<label><?php esc_html_e( 'Free radius (mi)', 'xciv-courier-core' ); ?><br>
+							<input type="number" step="0.1" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][free_radius_miles]" value="<?php echo esc_attr( (string) ( $fare['free_radius_miles'] ?? 10 ) ); ?>">
+						</label>
+						&nbsp;
+						<label><?php esc_html_e( 'Max service radius (mi)', 'xciv-courier-core' ); ?><br>
+							<input type="number" step="0.1" min="1" name="<?php echo esc_attr( $opt ); ?>[fare][max_radius_miles]" value="<?php echo esc_attr( (string) ( $fare['max_radius_miles'] ?? 18 ) ); ?>">
+						</label>
+					</p>
+					<label class="xciv-admin__check">
+						<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[fare][use_tiers]" value="1" <?php checked( ! empty( $fare['use_tiers'] ) ); ?>>
+						<?php esc_html_e( 'Use tiered per-mile rates (billable miles beyond free radius)', 'xciv-courier-core' ); ?>
+					</label>
+					<div class="xciv-admin__hub-row" style="flex-direction:column;align-items:stretch;gap:0.5rem;margin-top:0.75rem">
+						<?php foreach ( $tiers as $i => $tier ) : ?>
+							<div class="xciv-admin__hub-row">
+								<label><?php esc_html_e( 'From mi', 'xciv-courier-core' ); ?>
+									<input type="number" step="0.1" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][tiers][<?php echo (int) $i; ?>][from]" value="<?php echo esc_attr( (string) ( $tier['from'] ?? 0 ) ); ?>">
+								</label>
+								<label><?php esc_html_e( 'To mi (0 = ∞)', 'xciv-courier-core' ); ?>
+									<input type="number" step="0.1" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][tiers][<?php echo (int) $i; ?>][to]" value="<?php echo esc_attr( (string) ( $tier['to'] ?? 0 ) ); ?>">
+								</label>
+								<label><?php esc_html_e( '$ / mi', 'xciv-courier-core' ); ?>
+									<input type="number" step="0.01" min="0" name="<?php echo esc_attr( $opt ); ?>[fare][tiers][<?php echo (int) $i; ?>][per_mile]" value="<?php echo esc_attr( (string) ( $tier['per_mile'] ?? 0 ) ); ?>">
+								</label>
+							</div>
+						<?php endforeach; ?>
+					</div>
+				</section>
+
+				<section class="xciv-admin__card">
+					<h2><?php esc_html_e( 'Geofence rules', 'xciv-courier-core' ); ?></h2>
+					<p class="description"><?php esc_html_e( 'Free-radius rule uses the free miles above. Extra circle zones can set a fixed fare, surcharge, or multiplier (e.g. anywhere → airport).', 'xciv-courier-core' ); ?></p>
+					<?php foreach ( $geos as $i => $rule ) : ?>
+						<?php
+						$mode = (string) ( $rule['mode'] ?? 'surcharge' );
+						?>
+						<div class="xciv-admin__hub-row" style="flex-wrap:wrap;border-top:1px solid rgba(0,0,0,.08);padding-top:0.75rem;margin-top:0.5rem">
+							<input type="hidden" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][id]" value="<?php echo esc_attr( (string) ( $rule['id'] ?? '' ) ); ?>">
+							<label><?php esc_html_e( 'Label', 'xciv-courier-core' ); ?>
+								<input type="text" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][label]" value="<?php echo esc_attr( (string) ( $rule['label'] ?? '' ) ); ?>">
+							</label>
+							<label><?php esc_html_e( 'Mode', 'xciv-courier-core' ); ?>
+								<select name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][mode]">
+									<option value="free_radius" <?php selected( $mode, 'free_radius' ); ?>><?php esc_html_e( 'Free hub radius', 'xciv-courier-core' ); ?></option>
+									<option value="fixed" <?php selected( $mode, 'fixed' ); ?>><?php esc_html_e( 'Fixed fare', 'xciv-courier-core' ); ?></option>
+									<option value="surcharge" <?php selected( $mode, 'surcharge' ); ?>><?php esc_html_e( 'Surcharge (+$)', 'xciv-courier-core' ); ?></option>
+									<option value="multiplier" <?php selected( $mode, 'multiplier' ); ?>><?php esc_html_e( 'Multiplier (×)', 'xciv-courier-core' ); ?></option>
+								</select>
+							</label>
+							<?php if ( $mode !== 'free_radius' ) : ?>
+								<label><?php esc_html_e( 'Amount', 'xciv-courier-core' ); ?>
+									<input type="number" step="0.01" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][amount]" value="<?php echo esc_attr( (string) ( $rule['amount'] ?? 0 ) ); ?>">
+								</label>
+								<label><?php esc_html_e( 'Direction', 'xciv-courier-core' ); ?>
+									<select name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][direction]">
+										<option value="anywhere_to_zone" <?php selected( (string) ( $rule['direction'] ?? '' ), 'anywhere_to_zone' ); ?>><?php esc_html_e( 'Anywhere → zone', 'xciv-courier-core' ); ?></option>
+										<option value="zone_to_anywhere" <?php selected( (string) ( $rule['direction'] ?? '' ), 'zone_to_anywhere' ); ?>><?php esc_html_e( 'Zone → anywhere', 'xciv-courier-core' ); ?></option>
+										<option value="both" <?php selected( (string) ( $rule['direction'] ?? '' ), 'both' ); ?>><?php esc_html_e( 'Either end in zone', 'xciv-courier-core' ); ?></option>
+									</select>
+								</label>
+								<input type="hidden" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][shape]" value="circle">
+								<label><?php esc_html_e( 'Center lat', 'xciv-courier-core' ); ?>
+									<input type="number" step="0.0001" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][center_lat]" value="<?php echo esc_attr( (string) ( $rule['center_lat'] ?? '' ) ); ?>">
+								</label>
+								<label><?php esc_html_e( 'Center lng', 'xciv-courier-core' ); ?>
+									<input type="number" step="0.0001" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][center_lng]" value="<?php echo esc_attr( (string) ( $rule['center_lng'] ?? '' ) ); ?>">
+								</label>
+								<label><?php esc_html_e( 'Radius mi', 'xciv-courier-core' ); ?>
+									<input type="number" step="0.1" min="0.1" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][radius_miles]" value="<?php echo esc_attr( (string) ( $rule['radius_miles'] ?? 3 ) ); ?>">
+								</label>
+							<?php endif; ?>
+							<label class="xciv-admin__check">
+								<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $i; ?>][enabled]" value="1" <?php checked( ! empty( $rule['enabled'] ) || $mode === 'free_radius' ); ?>>
+								<?php esc_html_e( 'Enabled', 'xciv-courier-core' ); ?>
+							</label>
+						</div>
+					<?php endforeach; ?>
+
+					<?php
+					// Empty slot to add one new circle zone.
+					$n = count( $geos );
+					?>
+					<div class="xciv-admin__hub-row" style="flex-wrap:wrap;margin-top:1rem;padding-top:0.75rem;border-top:1px dashed rgba(0,0,0,.12)">
+						<strong><?php esc_html_e( 'Add zone', 'xciv-courier-core' ); ?></strong>
+						<input type="hidden" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][id]" value="">
+						<label><?php esc_html_e( 'Label', 'xciv-courier-core' ); ?>
+							<input type="text" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][label]" value="" placeholder="CLT Airport">
+						</label>
+						<label><?php esc_html_e( 'Mode', 'xciv-courier-core' ); ?>
+							<select name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][mode]">
+								<option value="surcharge"><?php esc_html_e( 'Surcharge (+$)', 'xciv-courier-core' ); ?></option>
+								<option value="fixed"><?php esc_html_e( 'Fixed fare', 'xciv-courier-core' ); ?></option>
+								<option value="multiplier"><?php esc_html_e( 'Multiplier (×)', 'xciv-courier-core' ); ?></option>
+							</select>
+						</label>
+						<label><?php esc_html_e( 'Amount', 'xciv-courier-core' ); ?>
+							<input type="number" step="0.01" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][amount]" value="">
+						</label>
+						<input type="hidden" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][direction]" value="anywhere_to_zone">
+						<input type="hidden" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][shape]" value="circle">
+						<label><?php esc_html_e( 'Center lat', 'xciv-courier-core' ); ?>
+							<input type="number" step="0.0001" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][center_lat]" value="35.214">
+						</label>
+						<label><?php esc_html_e( 'Center lng', 'xciv-courier-core' ); ?>
+							<input type="number" step="0.0001" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][center_lng]" value="-80.9431">
+						</label>
+						<label><?php esc_html_e( 'Radius mi', 'xciv-courier-core' ); ?>
+							<input type="number" step="0.1" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][radius_miles]" value="3">
+						</label>
+						<label class="xciv-admin__check">
+							<input type="checkbox" name="<?php echo esc_attr( $opt ); ?>[fare][geofences][<?php echo (int) $n; ?>][enabled]" value="1">
+							<?php esc_html_e( 'Save this zone', 'xciv-courier-core' ); ?>
+						</label>
+					</div>
+				</section>
+
+				<section class="xciv-admin__grid">
+					<article class="xciv-admin__card">
+						<h2><?php esc_html_e( 'Fixed pickups (hubs)', 'xciv-courier-core' ); ?></h2>
+						<ul class="xciv-admin__hubs">
+							<?php foreach ( $pickups as $hub ) : ?>
+								<li>
+									<strong><?php echo esc_html( (string) $hub['label'] ); ?></strong>
+									<span><?php echo esc_html( (string) ( $hub['zip'] ?? '' ) ); ?></span>
+								</li>
+							<?php endforeach; ?>
+						</ul>
+						<p class="description"><?php esc_html_e( 'Managed under Map → Hubs.', 'xciv-courier-core' ); ?></p>
+					</article>
+					<article class="xciv-admin__card">
+						<h2><?php esc_html_e( 'Fixed drop-offs (venues)', 'xciv-courier-core' ); ?></h2>
+						<p><strong><?php echo esc_html( (string) count( $dropoffs ) ); ?></strong> <?php esc_html_e( 'curated venues with coordinates are quoteable.', 'xciv-courier-core' ); ?></p>
+						<p class="description"><?php esc_html_e( 'Venue catalog lives in the theme; fees are no longer hardcoded — quoted from hub → venue.', 'xciv-courier-core' ); ?></p>
+					</article>
+				</section>
+
+				<?php submit_button( __( 'Save delivery fare', 'xciv-courier-core' ) ); ?>
+			</form>
+			<?php
+		}
+	);
+}
+
+/**
+ * Full dispatch board.
+ */
+function xciv_core_render_dispatch_page(): void {
+	xciv_core_admin_shell(
+		__( 'Dispatch board', 'xciv-courier-core' ),
+		'dispatch',
+		static function (): void {
+			$stages = function_exists( 'xciv_booking_status_stages' ) ? xciv_booking_status_stages() : array();
+			?>
+			<section class="xciv-admin__card xciv-admin__dispatch xciv-admin__dispatch--full" data-xciv-dispatch data-xciv-dispatch-full="1">
+				<div class="xciv-admin__dispatch-head">
+					<div>
+						<h2><?php esc_html_e( 'Priority queue', 'xciv-courier-core' ); ?></h2>
+						<p class="description"><?php esc_html_e( 'Purple, then One, then open bookings — assign, advance status, ping GPS, and message the customer.', 'xciv-courier-core' ); ?></p>
+					</div>
+					<button type="button" class="button" data-xciv-dispatch-refresh><?php esc_html_e( 'Refresh', 'xciv-courier-core' ); ?></button>
+				</div>
+				<div data-xciv-dispatch-list class="xciv-dispatch-list">
+					<p class="xciv-dispatch-empty"><?php esc_html_e( 'Loading…', 'xciv-courier-core' ); ?></p>
+				</div>
+				<dialog class="xciv-dispatch-dialog" data-xciv-dispatch-thread hidden>
+					<form method="dialog" class="xciv-dispatch-thread">
+						<header>
+							<strong data-xciv-thread-title></strong>
+							<button type="submit" class="button-link"><?php esc_html_e( 'Close', 'xciv-courier-core' ); ?></button>
+						</header>
+						<div data-xciv-thread-messages class="xciv-dispatch-thread__msgs"></div>
+						<div class="xciv-dispatch-thread__compose">
+							<textarea data-xciv-thread-input rows="2" placeholder="<?php esc_attr_e( 'Message customer…', 'xciv-courier-core' ); ?>"></textarea>
+							<button type="button" class="button button-primary" data-xciv-thread-send><?php esc_html_e( 'Send', 'xciv-courier-core' ); ?></button>
+						</div>
+					</form>
+				</dialog>
+				<script type="application/json" data-xciv-dispatch-stages><?php echo wp_json_encode( $stages ); ?></script>
+			</section>
+			<?php
+		}
+	);
+}
+
+/**
+ * Venues CRUD page.
+ */
+function xciv_core_render_venues_page(): void {
+	xciv_core_admin_shell(
+		__( 'Venues', 'xciv-courier-core' ),
+		'venues',
+		static function (): void {
+			if ( function_exists( 'xciv_core_render_venues_page_body' ) ) {
+				xciv_core_render_venues_page_body();
+			}
 		}
 	);
 }

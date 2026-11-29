@@ -73,6 +73,110 @@ function xciv_lead_rider_settings(): array {
 }
 
 /**
+ * Validate cargo / distance against a rider mode’s limits.
+ *
+ * @param string               $mode  car|tricycle|rideshare.
+ * @param array<string, mixed> $cargo Keys: kg, liters, l, w, h, miles, rain.
+ * @return true|\WP_Error
+ */
+function xciv_lead_rider_validate_cargo( string $mode, array $cargo = array() ) {
+	$mode     = sanitize_key( $mode );
+	$settings = xciv_lead_rider_settings();
+	$enabled  = is_array( $settings['modes'] ?? null ) ? $settings['modes'] : array();
+
+	if ( $mode === '' || empty( $enabled[ $mode ] ) ) {
+		return new WP_Error(
+			'xciv_rider_mode_disabled',
+			__( 'That rider mode is not available right now.', 'xciv-courier' )
+		);
+	}
+
+	$kg     = (float) ( $cargo['kg'] ?? 0 );
+	$liters = (float) ( $cargo['liters'] ?? 0 );
+	$l      = (float) ( $cargo['l'] ?? 0 );
+	$w      = (float) ( $cargo['w'] ?? 0 );
+	$h      = (float) ( $cargo['h'] ?? 0 );
+	$miles  = (float) ( $cargo['miles'] ?? 0 );
+	$rain   = ! empty( $cargo['rain'] );
+
+	if ( $mode === 'tricycle' ) {
+		if ( $rain && ! empty( $settings['tricycle_rain_pause'] ) ) {
+			return new WP_Error(
+				'xciv_rider_rain_pause',
+				__( 'E-tricycle runs are paused in rain. Switch to car or rideshare.', 'xciv-courier' )
+			);
+		}
+		$max_kg = (float) ( $settings['tricycle_max_kg'] ?? 25 );
+		$max_l  = (float) ( $settings['tricycle_max_liters'] ?? 80 );
+		$max_mi = (float) ( $settings['tricycle_max_miles'] ?? 8 );
+		if ( $kg > 0 && $kg > $max_kg ) {
+			return new WP_Error(
+				'xciv_rider_over_kg',
+				sprintf(
+					/* translators: %s: max kg */
+					__( 'Cargo exceeds e-tricycle limit of %s kg.', 'xciv-courier' ),
+					number_format_i18n( $max_kg, 0 )
+				)
+			);
+		}
+		if ( $liters > 0 && $liters > $max_l ) {
+			return new WP_Error(
+				'xciv_rider_over_liters',
+				sprintf(
+					/* translators: %s: max liters */
+					__( 'Cargo exceeds e-tricycle volume of %s L.', 'xciv-courier' ),
+					number_format_i18n( $max_l, 0 )
+				)
+			);
+		}
+		if ( $miles > 0 && $miles > $max_mi ) {
+			return new WP_Error(
+				'xciv_rider_over_miles',
+				sprintf(
+					/* translators: %s: max miles */
+					__( 'Trip is outside e-tricycle range (%s mi max).', 'xciv-courier' ),
+					number_format_i18n( $max_mi, 0 )
+				)
+			);
+		}
+	}
+
+	if ( $mode === 'rideshare' ) {
+		$max_l = (float) ( $settings['rideshare_max_l'] ?? 45 );
+		$max_w = (float) ( $settings['rideshare_max_w'] ?? 35 );
+		$max_h = (float) ( $settings['rideshare_max_h'] ?? 25 );
+		if ( ( $l > 0 && $l > $max_l ) || ( $w > 0 && $w > $max_w ) || ( $h > 0 && $h > $max_h ) ) {
+			return new WP_Error(
+				'xciv_rider_over_dims',
+				sprintf(
+					/* translators: 1: L 2: W 3: H inches */
+					__( 'Parcel exceeds rideshare cabin limits (%1$s×%2$s×%3$s in).', 'xciv-courier' ),
+					number_format_i18n( $max_l, 0 ),
+					number_format_i18n( $max_w, 0 ),
+					number_format_i18n( $max_h, 0 )
+				)
+			);
+		}
+	}
+
+	if ( $mode === 'car' ) {
+		$max_mi = (float) ( $settings['car_max_miles'] ?? 18 );
+		if ( $miles > 0 && $miles > $max_mi ) {
+			return new WP_Error(
+				'xciv_rider_over_miles',
+				sprintf(
+					/* translators: %s: max miles */
+					__( 'Trip is outside car lead-delivery range (%s mi max).', 'xciv-courier' ),
+					number_format_i18n( $max_mi, 0 )
+				)
+			);
+		}
+	}
+
+	return true;
+}
+
+/**
  * Enabled rider mode definitions for the header / booking UI.
  *
  * @return array<string, array{label:string,short:string,hint:string}>

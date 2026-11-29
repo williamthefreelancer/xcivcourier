@@ -87,6 +87,9 @@ function xciv_core_default_settings(): array {
 			'default_mode' => 'delivery', // delivery | pickup
 			'default_hub'  => 'ucity',
 		),
+		'fare'         => function_exists( 'xciv_fare_default_settings' )
+			? xciv_fare_default_settings()
+			: array(),
 	);
 }
 
@@ -118,6 +121,15 @@ function xciv_core_settings(): array {
 		$settings['fulfillment'] = xciv_core_default_settings()['fulfillment'];
 	} else {
 		$settings['fulfillment'] = wp_parse_args( $settings['fulfillment'], xciv_core_default_settings()['fulfillment'] );
+	}
+
+	if ( function_exists( 'xciv_fare_default_settings' ) ) {
+		$fare_defaults = xciv_fare_default_settings();
+		if ( ! isset( $settings['fare'] ) || ! is_array( $settings['fare'] ) ) {
+			$settings['fare'] = $fare_defaults;
+		} else {
+			$settings['fare'] = wp_parse_args( $settings['fare'], $fare_defaults );
+		}
 	}
 
 	if ( defined( 'XCIV_MAPBOX_TOKEN' ) && XCIV_MAPBOX_TOKEN ) {
@@ -358,6 +370,17 @@ function xciv_core_sanitize_settings( $input ): array {
 		'default_mode' => $ff_mode,
 		'default_hub'  => $ff_hub,
 	);
+
+	if ( function_exists( 'xciv_fare_sanitize_settings' ) ) {
+		if ( isset( $input['fare'] ) && is_array( $input['fare'] ) ) {
+			$out['fare'] = xciv_fare_sanitize_settings( $input['fare'] );
+		} else {
+			$prev = get_option( XCIV_CORE_OPTION, array() );
+			$out['fare'] = ( is_array( $prev ) && isset( $prev['fare'] ) && is_array( $prev['fare'] ) )
+				? xciv_fare_sanitize_settings( $prev['fare'] )
+				: xciv_fare_default_settings();
+		}
+	}
 
 	return $out;
 }

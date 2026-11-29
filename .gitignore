@@ -1,41 +1,40 @@
-# WordPress core (local XAMPP install — not this repo)
+# WordPress core (deploy only ships theme + xciv-courier-core)
 /wp-admin/
 /wp-includes/
-/wp-*.php
 /index.php
+/xmlrpc.php
+/wp-*.php
 /license.txt
 /readme.html
-/xmlrpc.php
-.htaccess
+/.htaccess
+/wp-cli.phar
 
-# Config & secrets
-wp-config.php
-.env
+# Config & local secrets
+/wp-config.php
+/wp-config-*.php
+!.gitignore
 .mysql-local.json
+.env
+.env.*
 
-# Third-party themes/plugins (Kadence installed on the server / XAMPP)
-/wp-content/themes/twenty*/
+# Other plugins (keep xciv-courier-core)
 /wp-content/plugins/*
 !/wp-content/plugins/xciv-courier-core/
 !/wp-content/plugins/xciv-courier-core/**
-/wp-content/index.php
-/wp-content/advanced-cache.php
-/wp-content/wp-cache-config.php
 
-# Uploads & caches
+/wp-content/upgrade/
 /wp-content/uploads/
 /wp-content/cache/
-/wp-content/upgrade/
+/wp-content/mu-plugins/
+/wp-content/wpvivid_staging/
+/wp-content/wpvividbackups/
 /wp-content/backup*/
-/wp-content/debug.log
+/wp-content/themes/*
+!/wp-content/themes/xciv-courier/
+!/wp-content/themes/xciv-courier/**
 
-# Vendor / deps
-/wp-content/themes/xciv-courier/vendor/
-node_modules/
-
-# OS / IDE
-.DS_Store
+# Dependencies / build junk
+**/node_modules/
+**/.DS_Store
 Thumbs.db
-.idea/
-.vscode/
 *.log

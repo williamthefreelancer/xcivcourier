@@ -190,15 +190,26 @@ function xciv_listings_js_config(): array {
 		}
 	}
 
+	$active_order = 0;
+	if ( is_user_logged_in() && function_exists( 'xciv_booking_dashboard_focus_order' ) ) {
+		$focus = xciv_booking_dashboard_focus_order( get_current_user_id() );
+		if ( $focus instanceof WC_Order ) {
+			$active_order = (int) $focus->get_id();
+		}
+	}
+
 	return array(
-		'riderName'  => XCIV_LEAD_RIDER_NAME,
-		'activeId'   => xciv_listings_active_id(),
-		'venues'     => $venues,
-		'hubs'       => $hubs,
-		'services'   => $services,
-		'listUrl'    => xciv_listings_page_url(),
-		'pollMs'     => 4000,
-		'i18n'       => array(
+		'riderName'      => XCIV_LEAD_RIDER_NAME,
+		'activeId'       => xciv_listings_active_id(),
+		'activeOrderId'  => $active_order,
+		'trackUrl'       => esc_url_raw( rest_url( 'xciv/v1/orders/%d/track' ) ),
+		'restNonce'      => wp_create_nonce( 'wp_rest' ),
+		'venues'         => $venues,
+		'hubs'           => $hubs,
+		'services'       => $services,
+		'listUrl'        => xciv_listings_page_url(),
+		'pollMs'         => 4000,
+		'i18n'           => array(
 			'arriving'     => __( 'William A. Johnson en route', 'xciv-courier' ),
 			'onSite'       => __( 'William A. Johnson on site', 'xciv-courier' ),
 			'queueSwap'    => __( 'Queue swap · holding your place', 'xciv-courier' ),

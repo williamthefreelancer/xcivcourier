@@ -138,8 +138,26 @@ function xciv_booking_set_status( WC_Order $order, string $status ): void {
 		return;
 	}
 
+	$previous = (string) $order->get_meta( XCIV_BOOKING_STATUS_META, true );
+	if ( $previous === $status ) {
+		return;
+	}
+
 	$order->update_meta_data( XCIV_BOOKING_STATUS_META, $status );
 	$order->save();
+
+	if ( function_exists( 'xciv_sms_notify_booking_status' ) ) {
+		xciv_sms_notify_booking_status( $order, $status );
+	}
+
+	/**
+	 * Fires after booking status changes.
+	 *
+	 * @param WC_Order $order    Order.
+	 * @param string   $status   New status.
+	 * @param string   $previous Previous status.
+	 */
+	do_action( 'xciv_booking_status_changed', $order, $status, $previous );
 
 	if ( $status === 'completed' && ! $order->has_status( 'completed' ) ) {
 		$order->update_status( 'completed', __( 'Booking marked completed from XCIV tracker.', 'xciv-courier' ) );
@@ -342,6 +360,27 @@ function xciv_booking_dashboard_assets(): void {
 				'wooError'       => __( 'Could not start checkout.', 'xciv-courier' ),
 				'badPlan'        => __( 'Pick a membership plan.', 'xciv-courier' ),
 			),
+		)
+	);
+
+	$focus_order_id = 0;
+	if ( is_user_logged_in() ) {
+		$focus = xciv_booking_dashboard_focus_order( get_current_user_id() );
+		if ( $focus instanceof WC_Order ) {
+			$focus_order_id = (int) $focus->get_id();
+		}
+	}
+
+	wp_localize_script(
+		'xciv-courier-account-dashboard',
+		'xcivAccountTrack',
+		array(
+			'orderId'   => $focus_order_id,
+			'trackUrl'  => esc_url_raw( rest_url( 'xciv/v1/orders/%d/track' ) ),
+			'threadUrl' => esc_url_raw( rest_url( 'xciv/v1/orders/%d/thread' ) ),
+			'restNonce' => wp_create_nonce( 'wp_rest' ),
+			'pollMs'    => 5000,
+			'riderName' => defined( 'XCIV_LEAD_RIDER_NAME' ) ? XCIV_LEAD_RIDER_NAME : 'William A. Johnson',
 		)
 	);
 }
@@ -782,6 +821,9 @@ function xciv_booking_service_hubs(): array {
  * Free delivery radius (miles) from any hub ZIP.
  */
 function xciv_booking_free_radius_miles(): float {
+	if ( function_exists( 'xciv_fare_settings' ) ) {
+		return (float) ( xciv_fare_settings()['free_radius_miles'] ?? 10.0 );
+	}
 	return 10.0;
 }
 
@@ -789,14 +831,26 @@ function xciv_booking_free_radius_miles(): float {
  * Hard service cutoff — farther venues are removed from listings.
  */
 function xciv_booking_max_radius_miles(): float {
+	if ( function_exists( 'xciv_fare_settings' ) ) {
+		return (float) ( xciv_fare_settings()['max_radius_miles'] ?? 18.0 );
+	}
 	return 18.0;
 }
 
 /**
  * Delivery fee from road miles to the nearest hub.
- * Free ≤10 mi; $5 + $1.50/mi over 10 (min $8); out of range returns -1.
+ * Prefer Core fare engine when available; legacy formula as fallback.
+ * Out of range returns -1.
  */
 function xciv_booking_calc_delivery_fee( float $miles ): float {
+	if ( function_exists( 'xciv_fare_price_distance' ) && function_exists( 'xciv_fare_settings' ) ) {
+		$fare   = xciv_fare_settings();
+		$priced = xciv_fare_price_distance( $miles, max( 1, (int) ceil( ( $miles / 22 ) * 60 ) ), $fare );
+		if ( $miles > (float) $fare['max_radius_miles'] ) {
+			return -1.0;
+		}
+		return (float) $priced['fee'];
+	}
 	if ( $miles <= xciv_booking_free_radius_miles() ) {
 		return 0.0;
 	}
@@ -809,6 +863,7 @@ function xciv_booking_calc_delivery_fee( float $miles ): float {
 
 /**
  * Attach delivery fee / near flag and drop out-of-range venues.
+ * Uses hub→venue fare quotes (live Distance Matrix when configured, else haversine).
  *
  * @param array<int, array<string, mixed>> $venues Venue rows with miles + travel_mins.
  * @return array<int, array<string, mixed>>
@@ -816,16 +871,38 @@ function xciv_booking_calc_delivery_fee( float $miles ): float {
 function xciv_booking_enrich_venues( array $venues ): array {
 	$out = array();
 	foreach ( $venues as $venue ) {
-		$miles = (float) ( $venue['miles'] ?? 0 );
-		if ( $miles <= 0 || $miles > xciv_booking_max_radius_miles() ) {
-			continue;
+		$static_miles = (float) ( $venue['miles'] ?? 0 );
+		$static_mins  = (int) ( $venue['travel_mins'] ?? 0 );
+		$lat          = isset( $venue['lat'] ) ? (float) $venue['lat'] : 0.0;
+		$lng          = isset( $venue['lng'] ) ? (float) $venue['lng'] : 0.0;
+
+		$fee   = -1.0;
+		$miles = $static_miles;
+		$mins  = $static_mins;
+
+		if ( function_exists( 'xciv_fare_quote_nearest_hub' ) && ( $lat !== 0.0 || $lng !== 0.0 ) ) {
+			$quote = xciv_fare_quote_nearest_hub( $lat, $lng, $static_miles, $static_mins );
+			if ( ! empty( $quote['out_of_range'] ) ) {
+				continue;
+			}
+			if ( ! empty( $quote['ok'] ) || isset( $quote['fee'] ) ) {
+				$fee   = (float) ( $quote['fee'] ?? -1 );
+				$miles = (float) ( $quote['miles'] ?? $static_miles );
+				$mins  = (int) ( $quote['mins'] ?? $static_mins );
+			}
+		} else {
+			if ( $static_miles <= 0 || $static_miles > xciv_booking_max_radius_miles() ) {
+				continue;
+			}
+			$fee = xciv_booking_calc_delivery_fee( $static_miles );
 		}
-		$fee = xciv_booking_calc_delivery_fee( $miles );
+
 		if ( $fee < 0 ) {
 			continue;
 		}
-		$venue['miles']        = round( $miles, 1 );
-		$venue['travel_mins']  = max( 1, (int) ( $venue['travel_mins'] ?? (int) round( $miles / 25 * 60 ) ) );
+
+		$venue['miles']        = round( $miles > 0 ? $miles : $static_miles, 1 );
+		$venue['travel_mins']  = max( 1, $mins > 0 ? $mins : (int) round( ( $venue['miles'] / 25 ) * 60 ) );
 		$venue['delivery_fee'] = $fee;
 		$venue['near']         = $fee <= 0.0;
 		$out[]                 = $venue;
@@ -839,11 +916,39 @@ function xciv_booking_enrich_venues( array $venues ): array {
  * @return array<int, array<string, mixed>>
  */
 function xciv_booking_all_venues(): array {
-	return array_merge(
-		xciv_booking_busy_venues(),
-		xciv_booking_shopping_venues(),
-		xciv_booking_sneaker_venues()
+	$venues = array_merge(
+		xciv_booking_busy_venues_seed(),
+		xciv_booking_shopping_venues_seed(),
+		xciv_booking_sneaker_venues_seed()
 	);
+
+	/**
+	 * Filter the full venue catalog (Core CRUD can replace/seed).
+	 *
+	 * @param array<int, array<string, mixed>> $venues Venues.
+	 */
+	return apply_filters( 'xciv_booking_all_venues', $venues );
+}
+
+/**
+ * Venues in a UI group after catalog filters.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function xciv_booking_venues_in_group( string $group ): array {
+	$group = sanitize_key( $group );
+	$out   = array();
+	foreach ( xciv_booking_all_venues() as $venue ) {
+		$kind = sanitize_key( (string) ( $venue['kind'] ?? '' ) );
+		if ( $group === 'busy' && $kind !== 'grocery' && $kind !== 'sneakers' ) {
+			$out[] = $venue;
+		} elseif ( $group === 'grocery' && $kind === 'grocery' ) {
+			$out[] = $venue;
+		} elseif ( $group === 'sneakers' && $kind === 'sneakers' ) {
+			$out[] = $venue;
+		}
+	}
+	return $out;
 }
 
 /**
@@ -896,7 +1001,7 @@ function xciv_booking_delivery_fee_for_venue( string $id ): float {
  *   near?:bool
  * }>
  */
-function xciv_booking_busy_venues(): array {
+function xciv_booking_busy_venues_seed(): array {
 	return xciv_booking_enrich_venues(
 		array(
 			array(
@@ -967,7 +1072,7 @@ function xciv_booking_busy_venues(): array {
  *   near?:bool
  * }>
  */
-function xciv_booking_shopping_venues(): array {
+function xciv_booking_shopping_venues_seed(): array {
 	return xciv_booking_enrich_venues(
 		array(
 			array(
@@ -1109,7 +1214,7 @@ function xciv_booking_shopping_venues(): array {
  *   near?:bool
  * }>
  */
-function xciv_booking_sneaker_venues(): array {
+function xciv_booking_sneaker_venues_seed(): array {
 	return xciv_booking_enrich_venues(
 		array(
 			array(
@@ -1226,6 +1331,33 @@ function xciv_booking_sneaker_venues(): array {
 			),
 		)
 	);
+}
+
+/**
+ * Busy / line venues (filtered catalog).
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function xciv_booking_busy_venues(): array {
+	return xciv_booking_venues_in_group( 'busy' );
+}
+
+/**
+ * Grocery venues (filtered catalog).
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function xciv_booking_shopping_venues(): array {
+	return xciv_booking_venues_in_group( 'grocery' );
+}
+
+/**
+ * Sneaker venues (filtered catalog).
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function xciv_booking_sneaker_venues(): array {
+	return xciv_booking_venues_in_group( 'sneakers' );
 }
 
 /**
@@ -1724,6 +1856,14 @@ function xciv_booking_render_dashboard(): void {
 						<span class="xciv-promo__pulse"></span>
 					</div>
 				</a>
+				<section class="xciv-order-thread" data-xciv-order-thread="<?php echo esc_attr( (string) (int) $focus_task['order_id'] ); ?>">
+					<h3><?php esc_html_e( 'Message your rider', 'xciv-courier' ); ?></h3>
+					<div class="xciv-order-thread__msgs" data-xciv-thread-messages></div>
+					<div class="xciv-order-thread__compose">
+						<textarea rows="2" data-xciv-thread-input placeholder="<?php esc_attr_e( 'Ask about ETA, claim spot, parking…', 'xciv-courier' ); ?>"></textarea>
+						<button type="button" class="button" data-xciv-thread-send><?php esc_html_e( 'Send', 'xciv-courier' ); ?></button>
+					</div>
+				</section>
 			<?php else : ?>
 				<a class="xciv-promo xciv-promo--book" href="<?php echo esc_url( $book_url ); ?>">
 					<div class="xciv-promo__copy">

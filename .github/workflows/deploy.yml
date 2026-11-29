@@ -1,51 +1,172 @@
-name: Deploy to xcivcourier.com
+# Deploy XCIV Courier theme + core plugin to DreamHost (rsync).
+# Same pattern as Super XCIV / superninetyfour.com.
+#
+# Theme source:  wp-content/themes/xciv-courier/
+# Plugin source: wp-content/plugins/xciv-courier-core/
+# Theme dest:    secrets.DREAMHOST_THEME_PATH
+# Plugin dest:   derived as .../wp-content/plugins/xciv-courier-core
+#
+# Trailing slash on local paths syncs *contents* into remote folders
+# (avoids nested directory duplication).
+#
+# Repo secrets (Settings → Secrets and variables → Actions):
+#   DREAMHOST_HOST        vps72256.dreamhostps.com
+#   DREAMHOST_USERNAME    superxcivapp
+#   DREAMHOST_SSH_KEY     Private key (public key in ~/.ssh/authorized_keys)
+#   DREAMHOST_THEME_PATH  /home/superxcivapp/{DOMAIN}/wp-content/themes/xciv-courier
+#
+# Domain: create the DreamHost WP site first, then set DREAMHOST_THEME_PATH.
+# Today only superninetyfour.com exists on this VPS — do not point this
+# workflow at that theme path.
+
+name: Deploy
 
 on:
   push:
     branches: [main]
     paths:
-      - 'wp-content/themes/xciv-courier/**'
-      - 'wp-content/plugins/xciv-courier-core/**'
-      - '.github/workflows/deploy.yml'
+      - "wp-content/themes/xciv-courier/**"
+      - "wp-content/plugins/xciv-courier-core/**"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
-
-concurrency:
-  group: deploy-production
-  cancel-in-progress: true
 
 jobs:
   deploy:
-    name: Deploy theme + core plugin
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Deploy XCIV Courier theme
-        uses: wlixcc/SFTP-Deploy-Action@v1.2.4
+      - name: Setup Node (Leaflet vendor)
+        uses: actions/setup-node@v4
         with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          port: 22
-          local_path: './wp-content/themes/xciv-courier/*'
-          remote_path: ${{ secrets.FTP_REMOTE_PATH }}/wp-content/themes/xciv-courier/
-          sftp_only: true
-          delete_remote_files: false
-          sftpArgs: '-o StrictHostKeyChecking=no'
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: wp-content/plugins/xciv-courier-core/package-lock.json
 
-      - name: Deploy XCIV Courier Core plugin
-        uses: wlixcc/SFTP-Deploy-Action@v1.2.4
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          port: 22
-          local_path: './wp-content/plugins/xciv-courier-core/*'
-          remote_path: ${{ secrets.FTP_REMOTE_PATH }}/wp-content/plugins/xciv-courier-core/
-          # false so SSH can mkdir the plugin folder on first deploy
-          sftp_only: false
-          delete_remote_files: false
-          sftpArgs: '-o StrictHostKeyChecking=no'
+      - name: Vendor Leaflet assets
+        working-directory: wp-content/plugins/xciv-courier-core
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then
+            npm ci
+            npm run vendor:leaflet || true
+          fi
+
+      - name: Validate secrets
+        env:
+          DREAMHOST_HOST: ${{ secrets.DREAMHOST_HOST }}
+          DREAMHOST_USERNAME: ${{ secrets.DREAMHOST_USERNAME }}
+          DREAMHOST_SSH_KEY: ${{ secrets.DREAMHOST_SSH_KEY }}
+          DREAMHOST_THEME_PATH: ${{ secrets.DREAMHOST_THEME_PATH }}
+        run: |
+          set -euo pipefail
+          for name in DREAMHOST_HOST DREAMHOST_USERNAME DREAMHOST_SSH_KEY DREAMHOST_THEME_PATH; do
+            if [ -z "${!name}" ]; then
+              echo "Missing secret: ${name}"
+              exit 1
+            fi
+          done
+          if [[ "${DREAMHOST_USERNAME}" != "superxcivapp" ]]; then
+            echo "DREAMHOST_USERNAME should be superxcivapp (got: ${DREAMHOST_USERNAME})"
+            exit 1
+          fi
+          if [[ "${DREAMHOST_THEME_PATH}" != /* ]]; then
+            echo "DREAMHOST_THEME_PATH must be absolute (e.g. /home/superxcivapp/example.com/wp-content/themes/xciv-courier)"
+            exit 1
+          fi
+          if [[ "${DREAMHOST_THEME_PATH}" == */xciv-courier/xciv-courier ]]; then
+            echo "DREAMHOST_THEME_PATH looks nested. Use .../themes/xciv-courier once."
+            exit 1
+          fi
+          if [[ "${DREAMHOST_THEME_PATH}" == *superninetyfour.com* ]]; then
+            echo "Refusing to deploy Courier onto superninetyfour.com theme path."
+            exit 1
+          fi
+
+      - name: Configure SSH
+        env:
+          DREAMHOST_HOST: ${{ secrets.DREAMHOST_HOST }}
+          DREAMHOST_SSH_KEY: ${{ secrets.DREAMHOST_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "${DREAMHOST_SSH_KEY}" > ~/.ssh/dreamhost_deploy
+          chmod 600 ~/.ssh/dreamhost_deploy
+          ssh-keyscan -H "${DREAMHOST_HOST}" >> ~/.ssh/known_hosts
+
+      - name: Sync theme to DreamHost
+        env:
+          DREAMHOST_HOST: ${{ secrets.DREAMHOST_HOST }}
+          DREAMHOST_USERNAME: ${{ secrets.DREAMHOST_USERNAME }}
+          DREAMHOST_THEME_PATH: ${{ secrets.DREAMHOST_THEME_PATH }}
+        run: |
+          set -euo pipefail
+          remote_theme="${DREAMHOST_THEME_PATH%/}"
+          echo "Local:  wp-content/themes/xciv-courier/"
+          echo "Remote: ${DREAMHOST_USERNAME}@${DREAMHOST_HOST}:${remote_theme}/"
+
+          ssh -i "${HOME}/.ssh/dreamhost_deploy" -o IdentitiesOnly=yes -o BatchMode=yes \
+            "${DREAMHOST_USERNAME}@${DREAMHOST_HOST}" \
+            "mkdir -p '${remote_theme}'"
+
+          rsync -avz --delete \
+            -e "ssh -i ${HOME}/.ssh/dreamhost_deploy -o IdentitiesOnly=yes -o BatchMode=yes" \
+            --exclude '.git/' \
+            --exclude 'node_modules/' \
+            "./wp-content/themes/xciv-courier/" \
+            "${DREAMHOST_USERNAME}@${DREAMHOST_HOST}:${remote_theme}/"
+
+      - name: Sync xciv-courier-core plugin to DreamHost
+        env:
+          DREAMHOST_HOST: ${{ secrets.DREAMHOST_HOST }}
+          DREAMHOST_USERNAME: ${{ secrets.DREAMHOST_USERNAME }}
+          DREAMHOST_THEME_PATH: ${{ secrets.DREAMHOST_THEME_PATH }}
+        run: |
+          set -euo pipefail
+          remote_theme="${DREAMHOST_THEME_PATH%/}"
+          remote_plugin="${remote_theme%/themes/xciv-courier}/plugins/xciv-courier-core"
+          echo "Local:  wp-content/plugins/xciv-courier-core/"
+          echo "Remote: ${DREAMHOST_USERNAME}@${DREAMHOST_HOST}:${remote_plugin}/"
+
+          ssh -i "${HOME}/.ssh/dreamhost_deploy" -o IdentitiesOnly=yes -o BatchMode=yes \
+            "${DREAMHOST_USERNAME}@${DREAMHOST_HOST}" \
+            "mkdir -p '${remote_plugin}'"
+
+          rsync -avz --delete \
+            -e "ssh -i ${HOME}/.ssh/dreamhost_deploy -o IdentitiesOnly=yes -o BatchMode=yes" \
+            --exclude '.git/' \
+            --exclude 'node_modules/' \
+            "./wp-content/plugins/xciv-courier-core/" \
+            "${DREAMHOST_USERNAME}@${DREAMHOST_HOST}:${remote_plugin}/"
+
+      - name: Activate theme + plugin on DreamHost (best-effort)
+        continue-on-error: true
+        env:
+          DREAMHOST_HOST: ${{ secrets.DREAMHOST_HOST }}
+          DREAMHOST_USERNAME: ${{ secrets.DREAMHOST_USERNAME }}
+          DREAMHOST_THEME_PATH: ${{ secrets.DREAMHOST_THEME_PATH }}
+        run: |
+          set -euo pipefail
+          remote_theme="${DREAMHOST_THEME_PATH%/}"
+          remote_wp="${remote_theme%/wp-content/themes/xciv-courier}"
+
+          # Rsync already shipped theme + plugin. This step is best-effort only.
+          set +e
+          ssh -o ConnectTimeout=20 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
+            -i "${HOME}/.ssh/dreamhost_deploy" \
+            -o IdentitiesOnly=yes -o BatchMode=yes \
+            "${DREAMHOST_USERNAME}@${DREAMHOST_HOST}" \
+            "cd '${remote_wp}' && \
+             if command -v wp >/dev/null 2>&1; then \
+               wp theme activate xciv-courier --quiet && \
+               wp plugin activate xciv-courier-core --quiet && \
+               echo activated; \
+             else \
+               echo 'WP-CLI not found'; \
+             fi"
+          ssh_rc=$?
+          set -e
+          if [ "${ssh_rc}" -ne 0 ]; then
+            echo "::warning::WP-CLI activate exited ${ssh_rc}; theme/plugin rsync already completed."
+          fi

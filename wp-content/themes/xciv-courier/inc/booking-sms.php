@@ -255,6 +255,17 @@ function xciv_sms_order_booking_context( WC_Order $order ): array {
 		$customer_phone = (string) $order->get_billing_phone();
 	}
 
+	// Purple free SMS / order flag counts as live updates entitlement.
+	if ( ! $has_live_sms ) {
+		if ( $order->get_meta( '_xciv_live_sms' ) || $order->get_meta( '_xciv_free_sms' ) ) {
+			$has_live_sms = true;
+		} elseif ( isset( $meta['Live SMS'] ) && $meta['Live SMS'] !== '' ) {
+			$has_live_sms = true;
+		} elseif ( function_exists( 'xciv_user_has_perk' ) && xciv_user_has_perk( 'free_sms', (int) $order->get_user_id() ) ) {
+			$has_live_sms = true;
+		}
+	}
+
 	return array(
 		'meta'           => $meta,
 		'has_live_sms'   => $has_live_sms,
@@ -304,7 +315,89 @@ function xciv_sms_customer_message( int $order_id, array $meta ): string {
 }
 
 /**
- * Send booking SMS alerts once per order.
+ * Customer body for a booking status transition.
+ *
+ * @param array<string, string> $meta Booking meta.
+ */
+function xciv_sms_customer_status_message( int $order_id, string $status, array $meta ): string {
+	$stages = function_exists( 'xciv_booking_status_stages' ) ? xciv_booking_status_stages() : array();
+	$label  = isset( $stages[ $status ]['label'] ) ? (string) $stages[ $status ]['label'] : $status;
+	$loc    = $meta['Location'] ?? '';
+
+	return sprintf(
+		'XCIV Courier: booking #%d — %s%s.',
+		$order_id,
+		$label,
+		$loc !== '' ? ( ' @ ' . $loc ) : ''
+	);
+}
+
+/**
+ * Whether customer live SMS is entitled for this order.
+ */
+function xciv_sms_order_has_live_updates( WC_Order $order ): bool {
+	$ctx = xciv_sms_order_booking_context( $order );
+	return ! empty( $ctx['has_live_sms'] );
+}
+
+/**
+ * Send SMS for a specific booking status (per-stage, not one-shot).
+ */
+function xciv_sms_notify_booking_status( WC_Order $order, string $status ): void {
+	$status = sanitize_key( $status );
+	if ( $status === '' ) {
+		return;
+	}
+
+	$sent_key = '_xciv_sms_stage_' . $status;
+	if ( $order->get_meta( $sent_key ) ) {
+		return;
+	}
+
+	$ctx      = xciv_sms_order_booking_context( $order );
+	$settings = xciv_sms_settings();
+	$order_id = $order->get_id();
+	$sent_any = false;
+
+	// Admin: alert on confirm + terminal states.
+	$admin_stages = array( 'confirmed', 'ready', 'completed', 'cancelled' );
+	if ( ! empty( $settings['notify_admin'] ) && $settings['admin_phone'] !== '' && in_array( $status, $admin_stages, true ) ) {
+		$body = $status === 'confirmed'
+			? xciv_sms_admin_message( $order_id, $ctx['meta'] )
+			: sprintf( 'XCIV booking #%d status: %s', $order_id, $status );
+		$result = xciv_sms_send( $settings['admin_phone'], $body );
+		if ( ! is_wp_error( $result ) ) {
+			$sent_any = true;
+		} else {
+			$order->add_order_note( 'XCIV admin SMS failed: ' . $result->get_error_message() );
+		}
+	}
+
+	// Customer: every stage when live SMS is entitled.
+	if ( ! empty( $settings['notify_customer'] ) && xciv_sms_order_has_live_updates( $order ) && $ctx['customer_phone'] !== '' ) {
+		$body = $status === 'confirmed'
+			? xciv_sms_customer_message( $order_id, $ctx['meta'] )
+			: xciv_sms_customer_status_message( $order_id, $status, $ctx['meta'] );
+		$result = xciv_sms_send( $ctx['customer_phone'], $body );
+		if ( ! is_wp_error( $result ) ) {
+			$sent_any = true;
+			$order->update_meta_data( '_xciv_live_sms', '1' );
+		} else {
+			$order->add_order_note( 'XCIV customer SMS failed: ' . $result->get_error_message() );
+		}
+	}
+
+	$order->update_meta_data( $sent_key, current_time( 'mysql' ) );
+	if ( $status === 'confirmed' ) {
+		$order->update_meta_data( '_xciv_sms_sent', current_time( 'mysql' ) );
+	}
+	if ( $sent_any || true ) {
+		$order->save();
+	}
+}
+
+/**
+ * Send booking SMS alerts on initial paid/processing (confirm stage).
  *
  * @param mixed $order_id Order ID.
  */
@@ -324,36 +417,8 @@ function xciv_sms_notify_order( $order_id ): void {
 		return;
 	}
 
-	if ( $order->get_meta( '_xciv_sms_sent' ) ) {
-		return;
-	}
-
-	$settings = xciv_sms_settings();
-	$sent_any = false;
-
-	if ( ! empty( $settings['notify_admin'] ) && $settings['admin_phone'] !== '' ) {
-		$result = xciv_sms_send( $settings['admin_phone'], xciv_sms_admin_message( $order_id, $ctx['meta'] ) );
-		if ( ! is_wp_error( $result ) ) {
-			$sent_any = true;
-		} else {
-			$order->add_order_note( 'XCIV admin SMS failed: ' . $result->get_error_message() );
-		}
-	}
-
-	if ( ! empty( $settings['notify_customer'] ) && $ctx['has_live_sms'] && $ctx['customer_phone'] !== '' ) {
-		$result = xciv_sms_send( $ctx['customer_phone'], xciv_sms_customer_message( $order_id, $ctx['meta'] ) );
-		if ( ! is_wp_error( $result ) ) {
-			$sent_any = true;
-			$order->update_meta_data( '_xciv_live_sms', '1' );
-		} else {
-			$order->add_order_note( 'XCIV customer SMS failed: ' . $result->get_error_message() );
-		}
-	}
-
-	if ( $sent_any || ( empty( $settings['notify_admin'] ) && ( empty( $settings['notify_customer'] ) || ! $ctx['has_live_sms'] ) ) ) {
-		$order->update_meta_data( '_xciv_sms_sent', current_time( 'mysql' ) );
-		$order->save();
-	}
+	$status = function_exists( 'xciv_booking_get_status' ) ? xciv_booking_get_status( $order ) : 'confirmed';
+	xciv_sms_notify_booking_status( $order, $status !== '' ? $status : 'confirmed' );
 }
 add_action( 'woocommerce_payment_complete', 'xciv_sms_notify_order', 20 );
 add_action( 'woocommerce_order_status_processing', 'xciv_sms_notify_order', 20 );

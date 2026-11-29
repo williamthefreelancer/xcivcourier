@@ -1945,3 +1945,45 @@ body.xciv-auth-screen .woocommerce-info {
 .xciv-membership__status.is-error {
 	color: #e8a0a0;
 }
+
+.xciv-order-thread {
+	grid-column: 1 / -1;
+	padding: 1rem 1.1rem;
+	border-radius: 1rem;
+	border: 1px solid rgba(242, 239, 232, 0.12);
+	background: rgba(12, 15, 18, 0.55);
+}
+
+.xciv-order-thread h3 {
+	margin: 0 0 0.65rem;
+	font-size: 0.95rem;
+}
+
+.xciv-order-thread__msgs {
+	max-height: 10rem;
+	overflow: auto;
+	margin-bottom: 0.65rem;
+	padding: 0.55rem 0.65rem;
+	border-radius: 0.55rem;
+	background: rgba(0, 0, 0, 0.25);
+	font-size: 0.84rem;
+}
+
+.xciv-order-thread__msgs p {
+	margin: 0 0 0.55rem;
+}
+
+.xciv-order-thread__compose {
+	display: grid;
+	gap: 0.45rem;
+}
+
+.xciv-order-thread__compose textarea {
+	width: 100%;
+	border-radius: 0.55rem;
+	border: 1px solid rgba(242, 239, 232, 0.16);
+	background: rgba(0, 0, 0, 0.2);
+	color: inherit;
+	padding: 0.55rem 0.65rem;
+	font: inherit;
+}

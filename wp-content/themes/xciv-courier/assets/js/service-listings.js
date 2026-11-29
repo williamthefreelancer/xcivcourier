@@ -226,10 +226,71 @@
 		}
 
 		const total = Math.max(1, Number(venue.travelMins) || 12);
-		// Resume mid-route so the map always feels "live" when opening a listing.
+		// Resume mid-route so the map always feels "live" when opening a listing (lerp fallback).
 		state.remainMins = Math.max(1, Math.round(total * 0.72));
 
-		const tick = () => {
+		const haversineMiles = (a, b) => {
+			const toRad = (d) => (d * Math.PI) / 180;
+			const R = 3958.8;
+			const dLat = toRad(b.lat - a.lat);
+			const dLng = toRad(b.lng - a.lng);
+			const lat1 = toRad(a.lat);
+			const lat2 = toRad(b.lat);
+			const h =
+				Math.sin(dLat / 2) ** 2 +
+				Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+			return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+		};
+
+		const fetchOrderTrack = async (orderId) => {
+			if (!orderId || !cfg.trackUrl) return null;
+			try {
+				const url = String(cfg.trackUrl)
+					.replace('%d', String(orderId))
+					.replace('{id}', String(orderId));
+				const res = await fetch(url, {
+					credentials: 'same-origin',
+					headers: cfg.restNonce ? { 'X-WP-Nonce': cfg.restNonce } : {},
+				});
+				if (!res.ok) return null;
+				return await res.json();
+			} catch (e) {
+				return null;
+			}
+		};
+
+		const tick = async () => {
+			const orderId = cfg.activeOrderId || venue.orderId || state.orderId;
+			const track = orderId ? await fetchOrderTrack(orderId) : null;
+
+			if (track && track.has_ping && track.lat != null && track.lng != null) {
+				const dest = {
+					lat: venue.lat != null ? Number(venue.lat) : hubOrigin().lat,
+					lng: venue.lng != null ? Number(venue.lng) : hubOrigin().lng,
+				};
+				const pos = { lat: Number(track.lat), lng: Number(track.lng) };
+				const milesLeft = haversineMiles(pos, dest);
+				const remain = Math.max(0, Math.round((milesLeft / 18) * 60));
+				const progress = Math.min(0.99, Math.max(0, 1 - remain / total));
+				state.remainMins = remain;
+				updateLiveCopy(venue, remain);
+				window.dispatchEvent(
+					new CustomEvent('xciv:track-listing', {
+						detail: {
+							venue,
+							riderName: cfg.riderName || 'William A. Johnson',
+							position: pos,
+							progress,
+							remainMins: remain,
+							origin: hubOrigin(),
+							liveGps: true,
+							pingedAt: track.pinged_at || '',
+						},
+					})
+				);
+				return;
+			}
+
 			const remain = state.remainMins;
 			const progress = 1 - remain / total;
 			updateLiveCopy(venue, remain);
@@ -238,7 +299,7 @@
 				stopTracking();
 				return;
 			}
-			// Advance ~1 simulated minute every poll window.
+			// Advance ~1 simulated minute every poll window (fallback only).
 			state.remainMins = Math.max(0, remain - 1);
 		};
 

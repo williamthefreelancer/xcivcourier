@@ -56,11 +56,18 @@ function xciv_core_map_config(): array {
 		$provider = 'custom';
 	}
 
+	$free_radius = 10.0;
+	if ( function_exists( 'xciv_fare_settings' ) ) {
+		$free_radius = (float) ( xciv_fare_settings()['free_radius_miles'] ?? 10.0 );
+	} elseif ( function_exists( 'xciv_booking_free_radius_miles' ) ) {
+		$free_radius = xciv_booking_free_radius_miles();
+	}
+
 	$radii = array(
 		'car'       => (float) ( $rider['car_max_miles'] ?? 18 ),
 		'tricycle'  => (float) ( $rider['tricycle_max_miles'] ?? 8 ),
 		'rideshare' => (float) ( $rider['car_max_miles'] ?? 18 ),
-		'free'      => function_exists( 'xciv_booking_free_radius_miles' ) ? xciv_booking_free_radius_miles() : 10.0,
+		'free'      => $free_radius,
 	);
 
 	$base_lat = (float) ( $rider['base_lat'] ?? ( $map['center_lat'] ?? 35.3186178 ) );

@@ -101,4 +101,93 @@
 	});
 
 	apply();
+
+	/* Live GPS → map when an active booking has rider pings. */
+	const trackCfg = window.xcivAccountTrack || {};
+	const orderId = Number(trackCfg.orderId || 0);
+	if (orderId > 0 && trackCfg.trackUrl) {
+		const poll = async () => {
+			try {
+				const url = String(trackCfg.trackUrl)
+					.replace('%d', String(orderId))
+					.replace('{id}', String(orderId));
+				const res = await fetch(url, {
+					credentials: 'same-origin',
+					headers: trackCfg.restNonce ? { 'X-WP-Nonce': trackCfg.restNonce } : {},
+				});
+				if (!res.ok) return;
+				const data = await res.json();
+				if (!data || !data.has_ping) return;
+				window.dispatchEvent(
+					new CustomEvent('xciv:track-listing', {
+						detail: {
+							venue: null,
+							riderName: trackCfg.riderName || 'William A. Johnson',
+							position: { lat: Number(data.lat), lng: Number(data.lng) },
+							progress: 0.5,
+							remainMins: null,
+							liveGps: true,
+							pingedAt: data.pinged_at || '',
+							orderId,
+						},
+					})
+				);
+			} catch (e) {
+				/* ignore */
+			}
+		};
+		poll();
+		setInterval(poll, Number(trackCfg.pollMs) || 5000);
+	}
+
+	/* In-app order thread (customer ↔ ops/rider). */
+	const threadRoot = document.querySelector('[data-xciv-order-thread]');
+	if (threadRoot && trackCfg.threadUrl) {
+		const tid = Number(threadRoot.getAttribute('data-xciv-order-thread') || trackCfg.orderId || 0);
+		const msgsEl = threadRoot.querySelector('[data-xciv-thread-messages]');
+		const input = threadRoot.querySelector('[data-xciv-thread-input]');
+		const sendBtn = threadRoot.querySelector('[data-xciv-thread-send]');
+
+		const threadUrl = () =>
+			String(trackCfg.threadUrl).replace('%d', String(tid)).replace('{id}', String(tid));
+
+		const loadThread = async () => {
+			if (!tid || !msgsEl) return;
+			try {
+				const res = await fetch(threadUrl(), {
+					credentials: 'same-origin',
+					headers: trackCfg.restNonce ? { 'X-WP-Nonce': trackCfg.restNonce } : {},
+				});
+				if (!res.ok) return;
+				const data = await res.json();
+				const msgs = data.messages || [];
+				msgsEl.innerHTML = msgs
+					.map(
+						(m) =>
+							`<p><strong>${m.name || m.role}</strong> <span>${m.at || ''}</span><br>${m.message || ''}</p>`
+					)
+					.join('');
+			} catch (e) {
+				/* ignore */
+			}
+		};
+
+		sendBtn?.addEventListener('click', async () => {
+			const message = (input?.value || '').trim();
+			if (!message || !tid) return;
+			await fetch(threadUrl(), {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					'Content-Type': 'application/json',
+					...(trackCfg.restNonce ? { 'X-WP-Nonce': trackCfg.restNonce } : {}),
+				},
+				body: JSON.stringify({ message }),
+			});
+			if (input) input.value = '';
+			await loadThread();
+		});
+
+		loadThread();
+	}
 })();

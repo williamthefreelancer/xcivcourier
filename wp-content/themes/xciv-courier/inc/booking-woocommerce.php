@@ -249,6 +249,8 @@ function xciv_booking_js_config(): array {
 				'travelMins' => (int) ( $venue['travel_mins'] ?? 0 ),
 				'near'       => ! empty( $venue['near'] ),
 				'name'       => (string) ( $venue['name'] ?? '' ),
+				'lat'        => isset( $venue['lat'] ) ? (float) $venue['lat'] : null,
+				'lng'        => isset( $venue['lng'] ) ? (float) $venue['lng'] : null,
 			);
 		}
 	}
@@ -263,6 +265,20 @@ function xciv_booking_js_config(): array {
 		? xciv_fulfillment_defaults()
 		: array( 'default_mode' => 'delivery', 'default_hub' => 'ucity' );
 
+	$fare = function_exists( 'xciv_fare_js_config' ) ? xciv_fare_js_config() : array( 'enabled' => false );
+
+	$perks = function_exists( 'xciv_user_perk_flags' )
+		? xciv_user_perk_flags( get_current_user_id() )
+		: array(
+			'family'          => '',
+			'active'          => false,
+			'priority_queue'  => false,
+			'free_sms'        => false,
+			'purchase_assist' => false,
+			'dedicated_rider' => false,
+			'priority_rank'   => 100,
+		);
+
 	return array(
 		'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
 		'nonce'         => wp_create_nonce( 'xciv_booking' ),
@@ -275,6 +291,8 @@ function xciv_booking_js_config(): array {
 		'venues'        => $venues,
 		'hubs'          => $hubs,
 		'fulfillment'   => $ff,
+		'fare'          => $fare,
+		'perks'         => $perks,
 		'wooReady'      => class_exists( 'WooCommerce' ),
 		'i18n'          => array(
 			'required'      => __( 'Please complete the required fields.', 'xciv-courier' ),
@@ -286,10 +304,16 @@ function xciv_booking_js_config(): array {
 			'minHint'       => __( '$50 / 2-hour minimum · $25 each extra hour · Sun–Wed', 'xciv-courier' ),
 			'stepOf'        => __( 'Step %1$s of %2$s', 'xciv-courier' ),
 			'smsPhone'      => __( 'Live SMS updates require a phone number.', 'xciv-courier' ),
+			'smsIncluded'   => __( 'Live SMS included with Purple', 'xciv-courier' ),
+			'perkLocked'    => __( 'Purple membership unlocks this add-on.', 'xciv-courier' ),
+			'cargoBlocked'  => __( 'This cargo exceeds the selected rider mode limits.', 'xciv-courier' ),
+			'slotFull'      => __( 'That time window is fully booked. Pick another slot.', 'xciv-courier' ),
 			'deliveryFee'   => __( 'Delivery fee', 'xciv-courier' ),
 			'deliveryFree'  => __( 'Within hub range · no delivery fee', 'xciv-courier' ),
 			/* translators: 1: fee dollars, 2: miles, 3: minutes */
-			'deliveryHint'  => __( '+$%1$s delivery · %2$s mi · ~%3$s min drive from your hubs', 'xciv-courier' ),
+			'deliveryHint'  => __( '+$%1$s delivery · %2$s mi · ~%3$s min from hub', 'xciv-courier' ),
+			'deliveryLive'  => __( 'Getting live delivery quote…', 'xciv-courier' ),
+			'deliveryOor'   => __( 'Outside service range for this hub.', 'xciv-courier' ),
 			/* translators: %s: hub label */
 			'hubPickup'     => __( 'Pickup hub: %s — meet / collect near this area (ZIP shown publicly).', 'xciv-courier' ),
 			/* translators: %s: hub label */
@@ -338,10 +362,47 @@ function xciv_booking_ajax_add_to_cart(): void {
 	$venue_id      = sanitize_key( wp_unslash( (string) ( $_POST['venue_id'] ?? '' ) ) );
 	$delivery_fee  = 0.0;
 	$delivery_meta = '';
-	if ( $venue_id !== '' && function_exists( 'xciv_booking_venue_by_id' ) ) {
+	$fare_source   = '';
+	if ( $venue_id !== '' && $fulfillment_mode === 'delivery' && function_exists( 'xciv_fare_quote' ) ) {
+		$quote = xciv_fare_quote(
+			array(
+				'hub_id'   => $hub_id,
+				'venue_id' => $venue_id,
+			)
+		);
+		if ( ! empty( $quote['out_of_range'] ) ) {
+			wp_send_json_error(
+				array( 'message' => (string) ( $quote['message'] ?? __( 'Outside service range for this hub.', 'xciv-courier' ) ) ),
+				422
+			);
+		}
+		if ( ! empty( $quote['ok'] ) ) {
+			$delivery_fee = (float) ( $quote['fee'] ?? 0 );
+			$miles        = (float) ( $quote['miles'] ?? 0 );
+			$mins         = (int) ( $quote['mins'] ?? 0 );
+			$fare_source  = (string) ( $quote['source'] ?? '' );
+			if ( $delivery_fee > 0 ) {
+				$delivery_meta = sprintf(
+					/* translators: 1: fee, 2: miles, 3: minutes */
+					__( '$%1$s · %2$s mi · ~%3$d min drive', 'xciv-courier' ),
+					number_format_i18n( $delivery_fee, 0 ),
+					number_format_i18n( $miles, 1 ),
+					$mins
+				);
+			} else {
+				$delivery_meta = __( 'Free · within hub range', 'xciv-courier' );
+			}
+			if ( $fare_source !== '' ) {
+				$delivery_meta .= ' · ' . $fare_source;
+			}
+			if ( ! empty( $quote['geofences'] ) && is_array( $quote['geofences'] ) ) {
+				$delivery_meta .= ' · ' . implode( ', ', array_map( 'strval', $quote['geofences'] ) );
+			}
+		}
+	} elseif ( $venue_id !== '' && function_exists( 'xciv_booking_venue_by_id' ) ) {
 		$venue = xciv_booking_venue_by_id( $venue_id );
 		if ( $venue ) {
-			$delivery_fee = (float) ( $venue['delivery_fee'] ?? 0 );
+			$delivery_fee = $fulfillment_mode === 'pickup' ? 0.0 : (float) ( $venue['delivery_fee'] ?? 0 );
 			$miles        = (float) ( $venue['miles'] ?? 0 );
 			$mins         = (int) ( $venue['travel_mins'] ?? 0 );
 			if ( $delivery_fee > 0 ) {
@@ -352,7 +413,7 @@ function xciv_booking_ajax_add_to_cart(): void {
 					number_format_i18n( $miles, 1 ),
 					$mins
 				);
-			} else {
+			} elseif ( $fulfillment_mode === 'delivery' ) {
 				$delivery_meta = __( 'Free · within hub range', 'xciv-courier' );
 			}
 		}
@@ -445,7 +506,21 @@ function xciv_booking_ajax_add_to_cart(): void {
 		$meta['Instructions'] = $instructions;
 	}
 
+	$user_id = get_current_user_id();
+	$perks   = function_exists( 'xciv_user_perk_flags' )
+		? xciv_user_perk_flags( $user_id )
+		: array( 'free_sms' => false, 'purchase_assist' => false, 'dedicated_rider' => false );
+
+	// Purple gets live SMS included; strip paid add-on and flag meta instead.
+	$free_sms = ! empty( $perks['free_sms'] );
+	if ( $free_sms && ! in_array( 'live_updates', $addons_in, true ) ) {
+		$addons_in[] = 'live_updates';
+	}
+
 	if ( in_array( 'purchase_assist', $addons_in, true ) ) {
+		if ( empty( $perks['purchase_assist'] ) ) {
+			wp_send_json_error( array( 'message' => __( 'Purchase assist requires XCIV Courier Purple.', 'xciv-courier' ) ), 403 );
+		}
 		$payment_ack = ! empty( $_POST['payment_ack'] );
 		if ( ! $payment_ack ) {
 			wp_send_json_error( array( 'message' => __( 'Purchase assist requires payment-method acknowledgment.', 'xciv-courier' ) ), 400 );
@@ -453,8 +528,59 @@ function xciv_booking_ajax_add_to_cart(): void {
 		$meta['Payment acknowledgment'] = 'Yes';
 	}
 
-	if ( in_array( 'live_updates', $addons_in, true ) && $phone === '' ) {
+	$want_sms = in_array( 'live_updates', $addons_in, true );
+	if ( $want_sms && $phone === '' ) {
 		wp_send_json_error( array( 'message' => __( 'Live SMS updates require a phone number.', 'xciv-courier' ) ), 400 );
+	}
+
+	$rider_mode = sanitize_key( wp_unslash( (string) ( $_POST['rider_mode'] ?? '' ) ) );
+	if ( $rider_mode === '' && function_exists( 'xciv_lead_rider_settings' ) ) {
+		$rider_mode = sanitize_key( (string) ( xciv_lead_rider_settings()['default_mode'] ?? 'car' ) );
+	}
+	if ( $rider_mode === '' ) {
+		$rider_mode = 'car';
+	}
+
+	$cargo = array(
+		'kg'     => isset( $_POST['cargo_kg'] ) ? (float) wp_unslash( $_POST['cargo_kg'] ) : 0.0,
+		'liters' => isset( $_POST['cargo_liters'] ) ? (float) wp_unslash( $_POST['cargo_liters'] ) : 0.0,
+		'l'      => isset( $_POST['cargo_l'] ) ? (float) wp_unslash( $_POST['cargo_l'] ) : 0.0,
+		'w'      => isset( $_POST['cargo_w'] ) ? (float) wp_unslash( $_POST['cargo_w'] ) : 0.0,
+		'h'      => isset( $_POST['cargo_h'] ) ? (float) wp_unslash( $_POST['cargo_h'] ) : 0.0,
+		'miles'  => isset( $_POST['cargo_miles'] ) ? (float) wp_unslash( $_POST['cargo_miles'] ) : 0.0,
+		'rain'   => ! empty( $_POST['cargo_rain'] ),
+	);
+	if ( $venue_id !== '' && function_exists( 'xciv_booking_venue_by_id' ) ) {
+		$venue_row = xciv_booking_venue_by_id( $venue_id );
+		if ( $venue_row && empty( $cargo['miles'] ) ) {
+			$cargo['miles'] = (float) ( $venue_row['miles'] ?? 0 );
+		}
+	}
+	if ( function_exists( 'xciv_lead_rider_validate_cargo' ) ) {
+		$cargo_check = xciv_lead_rider_validate_cargo( $rider_mode, $cargo );
+		if ( is_wp_error( $cargo_check ) ) {
+			wp_send_json_error( array( 'message' => $cargo_check->get_error_message() ), 422 );
+		}
+	}
+
+	if ( function_exists( 'xciv_booking_slot_available' ) ) {
+		$slot_ok = xciv_booking_slot_available( $start, $end, $hub_id );
+		if ( is_wp_error( $slot_ok ) ) {
+			wp_send_json_error( array( 'message' => $slot_ok->get_error_message() ), 409 );
+		}
+	}
+
+	$meta['Rider mode'] = $rider_mode;
+	if ( ! empty( $perks['dedicated_rider'] ) ) {
+		$meta['Dedicated rider'] = 'Yes';
+		$meta['Priority rank']   = (string) (int) ( $perks['priority_rank'] ?? 10 );
+	} elseif ( ! empty( $perks['priority_queue'] ) ) {
+		$meta['Priority rank'] = (string) (int) ( $perks['priority_rank'] ?? 20 );
+	} else {
+		$meta['Priority rank'] = '100';
+	}
+	if ( $free_sms ) {
+		$meta['Live SMS'] = __( 'Included (Purple)', 'xciv-courier' );
 	}
 
 	$base_id = (int) get_option( XCIV_BOOKING_PRODUCT_OPTION, 0 );
@@ -507,6 +633,13 @@ function xciv_booking_ajax_add_to_cart(): void {
 		if ( ! xciv_booking_addon_allowed( $slug, $service, $calc['billable'] ) ) {
 			continue;
 		}
+		// Purple free SMS — mark entitlement without charging the add-on product.
+		if ( $slug === 'live_updates' && $free_sms ) {
+			continue;
+		}
+		if ( $slug === 'purchase_assist' && empty( $perks['purchase_assist'] ) ) {
+			continue;
+		}
 		WC()->cart->add_to_cart(
 			(int) $addon_ids[ $slug ],
 			1,
@@ -517,6 +650,24 @@ function xciv_booking_ajax_add_to_cart(): void {
 				'unique_key' => md5( $slug . wp_rand() ),
 			)
 		);
+	}
+
+	// Persist free-SMS / dedicated flags onto the cart booking line for order meta.
+	if ( $free_sms || ! empty( $perks['dedicated_rider'] ) ) {
+		foreach ( WC()->cart->get_cart() as $key => $item ) {
+			if ( empty( $item['xciv_booking'] ) || ! is_array( $item['xciv_booking'] ) ) {
+				continue;
+			}
+			if ( $free_sms ) {
+				WC()->cart->cart_contents[ $key ]['xciv_booking']['Live SMS'] = __( 'Included (Purple)', 'xciv-courier' );
+				WC()->cart->cart_contents[ $key ]['xciv_free_sms']            = 1;
+			}
+			if ( ! empty( $perks['dedicated_rider'] ) ) {
+				WC()->cart->cart_contents[ $key ]['xciv_booking']['Dedicated rider'] = 'Yes';
+			}
+			WC()->cart->cart_contents[ $key ]['xciv_priority_rank'] = (int) ( $perks['priority_rank'] ?? 100 );
+			WC()->cart->cart_contents[ $key ]['xciv_rider_mode']    = $rider_mode;
+		}
 	}
 
 	wp_send_json_success(
@@ -627,8 +778,50 @@ function xciv_booking_checkout_create_order_line_item( $item, $cart_item_key = '
 	if ( ! empty( $values['xciv_addon'] ) ) {
 		$item->add_meta_data( 'xciv_addon', sanitize_key( (string) $values['xciv_addon'] ), true );
 	}
+	if ( ! empty( $values['xciv_free_sms'] ) ) {
+		$item->add_meta_data( '_xciv_free_sms', '1', true );
+	}
+	if ( isset( $values['xciv_priority_rank'] ) ) {
+		$item->add_meta_data( '_xciv_priority_rank', (string) (int) $values['xciv_priority_rank'], true );
+	}
+	if ( ! empty( $values['xciv_rider_mode'] ) ) {
+		$item->add_meta_data( '_xciv_rider_mode', sanitize_key( (string) $values['xciv_rider_mode'] ), true );
+	}
 }
 add_action( 'woocommerce_checkout_create_order_line_item', 'xciv_booking_checkout_create_order_line_item', 10, 3 );
+
+/**
+ * Copy booking priority / SMS flags onto the order for ops dispatch.
+ *
+ * @param mixed $order Order.
+ */
+function xciv_booking_checkout_order_meta( $order ): void {
+	if ( ! $order instanceof WC_Order || ! function_exists( 'WC' ) || ! WC()->cart ) {
+		return;
+	}
+	foreach ( WC()->cart->get_cart() as $item ) {
+		if ( empty( $item['xciv_booking'] ) ) {
+			continue;
+		}
+		$rank = isset( $item['xciv_priority_rank'] ) ? (int) $item['xciv_priority_rank'] : 100;
+		if ( empty( $item['xciv_priority_rank'] ) && function_exists( 'xciv_membership_priority_rank' ) ) {
+			$rank = xciv_membership_priority_rank( (int) $order->get_user_id() );
+		}
+		$order->update_meta_data( '_xciv_priority_rank', $rank );
+		if ( ! empty( $item['xciv_free_sms'] ) ) {
+			$order->update_meta_data( '_xciv_live_sms', '1' );
+			$order->update_meta_data( '_xciv_free_sms', '1' );
+		}
+		if ( ! empty( $item['xciv_rider_mode'] ) ) {
+			$order->update_meta_data( '_xciv_rider_mode', sanitize_key( (string) $item['xciv_rider_mode'] ) );
+		}
+		if ( ! empty( $item['xciv_booking']['Dedicated rider'] ) ) {
+			$order->update_meta_data( '_xciv_dedicated_rider', '1' );
+		}
+		break;
+	}
+}
+add_action( 'woocommerce_checkout_create_order', 'xciv_booking_checkout_order_meta', 20 );
 
 /**
  * Machine key → human label for editable booking detail fields.

@@ -19,6 +19,8 @@ const XCIV_META_MEMBERSHIP_STATUS  = 'xciv_membership_status';
 const XCIV_META_MEMBERSHIP_STARTED = 'xciv_membership_started_at';
 const XCIV_META_MEMBERSHIP_EXPIRES = 'xciv_membership_expires_at';
 const XCIV_META_MEMBERSHIP_ORDER   = 'xciv_membership_order_id';
+const XCIV_META_STRIPE_CUSTOMER    = 'xciv_stripe_customer_id';
+const XCIV_META_STRIPE_SUB         = 'xciv_stripe_subscription_id';
 const XCIV_PRODUCT_PLAN_META       = '_xciv_membership_plan';
 const XCIV_CRON_MEMBERSHIP_SWEEP   = 'xciv_membership_daily_sweep';
 const XCIV_CRON_MEMBERSHIP_EXPIRE  = 'xciv_membership_expire_user';
@@ -209,8 +211,16 @@ function xciv_get_user_membership( int $user_id ): array {
 		}
 	}
 
+	$family = '';
+	if ( $row && ! empty( $row['family'] ) ) {
+		$family = (string) $row['family'];
+	} elseif ( $plan !== '' ) {
+		$family = str_starts_with( $plan, 'courier-purple' ) ? 'courier-purple' : ( str_starts_with( $plan, 'courier-one' ) ? 'courier-one' : '' );
+	}
+
 	return array(
 		'plan'     => $plan,
+		'family'   => $family,
 		'status'   => $status !== '' ? $status : 'none',
 		'started'  => $started,
 		'expires'  => $expires,
@@ -218,6 +228,101 @@ function xciv_get_user_membership( int $user_id ): array {
 		'active'   => $active,
 		'label'    => $row ? (string) $row['name'] : '',
 	);
+}
+
+/**
+ * Perk flags by plan family.
+ *
+ * @return array<string, array{priority_queue:bool,free_sms:bool,purchase_assist:bool,dedicated_rider:bool,priority_rank:int}>
+ */
+function xciv_membership_perk_catalog(): array {
+	return array(
+		'courier-one'    => array(
+			'priority_queue'  => true,
+			'free_sms'        => false,
+			'purchase_assist' => false,
+			'dedicated_rider' => false,
+			'priority_rank'   => 20,
+		),
+		'courier-purple' => array(
+			'priority_queue'  => true,
+			'free_sms'        => true,
+			'purchase_assist' => true,
+			'dedicated_rider' => true,
+			'priority_rank'   => 10,
+		),
+	);
+}
+
+/**
+ * Active membership family for a user (empty when inactive).
+ */
+function xciv_membership_family( int $user_id = 0 ): string {
+	if ( $user_id <= 0 ) {
+		$user_id = get_current_user_id();
+	}
+	if ( $user_id <= 0 ) {
+		return '';
+	}
+	$membership = xciv_get_user_membership( $user_id );
+	if ( empty( $membership['active'] ) ) {
+		return '';
+	}
+	return sanitize_key( (string) ( $membership['family'] ?? '' ) );
+}
+
+/**
+ * Whether the user currently has a named perk.
+ */
+function xciv_user_has_perk( string $perk, int $user_id = 0 ): bool {
+	$family = xciv_membership_family( $user_id );
+	if ( $family === '' ) {
+		return false;
+	}
+	$catalog = xciv_membership_perk_catalog();
+	if ( ! isset( $catalog[ $family ][ $perk ] ) ) {
+		return false;
+	}
+	return (bool) $catalog[ $family ][ $perk ];
+}
+
+/**
+ * Dispatch sort rank (lower = higher priority). Non-members get 100.
+ */
+function xciv_membership_priority_rank( int $user_id = 0 ): int {
+	$family = xciv_membership_family( $user_id );
+	if ( $family === '' ) {
+		return 100;
+	}
+	$catalog = xciv_membership_perk_catalog();
+	return (int) ( $catalog[ $family ]['priority_rank'] ?? 50 );
+}
+
+/**
+ * Perk snapshot for JS / REST.
+ *
+ * @return array{family:string,active:bool,priority_queue:bool,free_sms:bool,purchase_assist:bool,dedicated_rider:bool,priority_rank:int}
+ */
+function xciv_user_perk_flags( int $user_id = 0 ): array {
+	if ( $user_id <= 0 ) {
+		$user_id = get_current_user_id();
+	}
+	$family = xciv_membership_family( $user_id );
+	$base   = array(
+		'family'          => $family,
+		'active'          => $family !== '',
+		'priority_queue'  => false,
+		'free_sms'        => false,
+		'purchase_assist' => false,
+		'dedicated_rider' => false,
+		'priority_rank'   => 100,
+	);
+	if ( $family === '' ) {
+		return $base;
+	}
+	$catalog = xciv_membership_perk_catalog();
+	$row     = $catalog[ $family ] ?? array();
+	return array_merge( $base, $row, array( 'family' => $family, 'active' => true ) );
 }
 
 /**
@@ -295,9 +400,11 @@ function xciv_end_membership( int $user_id, string $status = 'expired' ): void {
 	if ( $user_id <= 0 ) {
 		return;
 	}
-	$status = in_array( $status, array( 'expired', 'cancelled' ), true ) ? $status : 'expired';
+	$status = in_array( $status, array( 'expired', 'cancelled', 'past_due' ), true ) ? $status : 'expired';
 	update_user_meta( $user_id, XCIV_META_MEMBERSHIP_STATUS, $status );
-	xciv_membership_clear_user_schedules( $user_id );
+	if ( $status !== 'past_due' ) {
+		xciv_membership_clear_user_schedules( $user_id );
+	}
 
 	/**
 	 * Fires after membership ends.

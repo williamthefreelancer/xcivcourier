@@ -7,6 +7,7 @@
 	const addons = cfg.addons || {};
 	const venues = cfg.venues || {};
 	const hubs = cfg.hubs || {};
+	const fareCfg = cfg.fare || {};
 	const basePrice = Number(cfg.basePrice || 50);
 	const extraRate = Number(cfg.extraHourRate || 25);
 	const i18n = cfg.i18n || {};
@@ -96,37 +97,131 @@
 		const stepCount = Number(form.getAttribute('data-xciv-step-count') || stepPanels.length || 1);
 		let currentStep = Number(form.getAttribute('data-xciv-step') || 1);
 
+		let liveQuote = null;
+		let quoteTimer = null;
+		let quoteSeq = 0;
+
 		const selectedVenue = () => {
 			const id = venueIdInput ? String(venueIdInput.value || '').trim() : '';
 			return id && venues[id] ? venues[id] : null;
 		};
 
+		const fulfillmentMode = () =>
+			fulfillmentInput && fulfillmentInput.value === 'pickup' ? 'pickup' : 'delivery';
+
 		const deliveryFeeAmount = () => {
+			if (fulfillmentMode() === 'pickup') return 0;
+			if (liveQuote && liveQuote.ok) return Number(liveQuote.fee || 0);
 			const venue = selectedVenue();
 			return venue ? Number(venue.fee || 0) : 0;
 		};
 
+		const paintDeliveryHint = (fee, miles, mins, loading) => {
+			if (!deliveryHint) return;
+			if (loading) {
+				deliveryHint.textContent = i18n.deliveryLive || 'Getting live delivery quote…';
+				deliveryHint.hidden = false;
+				return;
+			}
+			if (fee > 0) {
+				const tpl = i18n.deliveryHint || '+$%1$s delivery · %2$s mi · ~%3$s min from hub';
+				deliveryHint.textContent = tpl
+					.replace('%1$s', String(Math.round(fee)))
+					.replace('%2$s', Number(miles || 0).toFixed(1))
+					.replace('%3$s', String(mins || 0));
+			} else {
+				deliveryHint.textContent = i18n.deliveryFree || 'Within hub range · no delivery fee';
+			}
+			deliveryHint.hidden = false;
+		};
+
+		const requestLiveQuote = () => {
+			if (!fareCfg.enabled || !cfg.ajaxUrl) {
+				updateDeliveryHint();
+				return;
+			}
+			const venue = selectedVenue();
+			const hubId = hubIdInput ? String(hubIdInput.value || '') : '';
+			if (!venue || fulfillmentMode() === 'pickup') {
+				liveQuote = null;
+				updateDeliveryHint();
+				return;
+			}
+
+			const venueId = venueIdInput ? String(venueIdInput.value || '') : '';
+			paintDeliveryHint(0, 0, 0, true);
+			const seq = ++quoteSeq;
+
+			clearTimeout(quoteTimer);
+			quoteTimer = setTimeout(async () => {
+				try {
+					const body = new FormData();
+					body.set('action', 'xciv_fare_quote');
+					body.set('nonce', cfg.nonce || '');
+					body.set('hub_id', hubId);
+					body.set('venue_id', venueId);
+					const res = await fetch(cfg.ajaxUrl, {
+						method: 'POST',
+						credentials: 'same-origin',
+						body,
+					});
+					const json = await res.json();
+					if (seq !== quoteSeq) return;
+					if (json && json.success && json.data) {
+						liveQuote = { ok: true, ...json.data };
+						if (venues[venueId]) {
+							venues[venueId].fee = Number(liveQuote.fee || 0);
+							venues[venueId].miles = Number(liveQuote.miles || venues[venueId].miles || 0);
+							venues[venueId].travelMins = Number(
+								liveQuote.mins || venues[venueId].travelMins || 0
+							);
+							venues[venueId].near = Number(liveQuote.fee || 0) <= 0;
+						}
+						paintDeliveryHint(liveQuote.fee, liveQuote.miles, liveQuote.mins, false);
+						syncAddons();
+						return;
+					}
+					liveQuote = null;
+					if (json && json.data && json.data.out_of_range) {
+						if (deliveryHint) {
+							deliveryHint.textContent =
+								(json.data && json.data.message) ||
+								i18n.deliveryOor ||
+								'Outside service range for this hub.';
+							deliveryHint.hidden = false;
+						}
+						syncAddons();
+						return;
+					}
+					updateDeliveryHint();
+					syncAddons();
+				} catch (err) {
+					if (seq !== quoteSeq) return;
+					liveQuote = null;
+					updateDeliveryHint();
+					syncAddons();
+				}
+			}, 280);
+		};
+
 		const updateDeliveryHint = () => {
 			if (!deliveryHint) return;
+			if (fulfillmentMode() === 'pickup') {
+				deliveryHint.hidden = true;
+				deliveryHint.textContent = '';
+				return;
+			}
 			const venue = selectedVenue();
 			if (!venue) {
 				deliveryHint.hidden = true;
 				deliveryHint.textContent = '';
 				return;
 			}
-			const fee = Number(venue.fee || 0);
-			const miles = Number(venue.miles || 0);
-			const mins = Number(venue.travelMins || 0);
-			if (fee > 0) {
-				const tpl = i18n.deliveryHint || '+$%1$s delivery · %2$s mi · ~%3$s min drive from your hubs';
-				deliveryHint.textContent = tpl
-					.replace('%1$s', String(Math.round(fee)))
-					.replace('%2$s', miles.toFixed(1))
-					.replace('%3$s', String(mins));
-			} else {
-				deliveryHint.textContent = i18n.deliveryFree || 'Within hub range · no delivery fee';
+			if (liveQuote && liveQuote.ok) {
+				paintDeliveryHint(liveQuote.fee, liveQuote.miles, liveQuote.mins, false);
+				return;
 			}
-			deliveryHint.hidden = false;
+			paintDeliveryHint(Number(venue.fee || 0), venue.miles, venue.travelMins, false);
 		};
 
 		const syncHubHint = (mode, hub) => {
@@ -151,6 +246,7 @@
 			if (fulfillmentInput) fulfillmentInput.value = next;
 			const hubId = hubIdInput ? String(hubIdInput.value || '') : '';
 			syncHubHint(next, hubs[hubId] || null);
+			liveQuote = null;
 
 			// Pickup prefers secure_pickup when user hasn't moved off the default hold_spot.
 			if (next === 'pickup') {
@@ -160,9 +256,11 @@
 					if (pickupRadio) {
 						pickupRadio.checked = true;
 						refresh();
+						return;
 					}
 				}
 			}
+			requestLiveQuote();
 		};
 
 		const applyHub = (hubId, hub) => {
@@ -170,6 +268,7 @@
 			if (hubIdInput) hubIdInput.value = hubId || '';
 			const mode = fulfillmentInput ? fulfillmentInput.value : 'delivery';
 			syncHubHint(mode, resolved);
+			liveQuote = null;
 
 			if (resolved) {
 				if (cityInput && !cityInput.value.trim()) {
@@ -186,6 +285,7 @@
 						: `${resolved.label} hub`;
 				}
 			}
+			requestLiveQuote();
 		};
 
 		const setStatus = (message, isError = false) => {
@@ -264,6 +364,7 @@
 		const syncAddons = () => {
 			const service = selectedService();
 			const calc = getCalc();
+			const perks = cfg.perks || {};
 			let addonTotal = 0;
 			let liveSelected = false;
 			let purchaseSelected = false;
@@ -271,13 +372,32 @@
 			form.querySelectorAll('[data-xciv-addon]').forEach((row) => {
 				const when = row.getAttribute('data-xciv-addon-when') || 'always';
 				const slug = row.getAttribute('data-xciv-addon');
-				const allowed = addonAllowed(when, service, calc.billable || 0);
+				let allowed = addonAllowed(when, service, calc.billable || 0);
 				const input = row.querySelector('[data-xciv-addon-input]');
+				const priceEl = row.querySelector('[data-xciv-addon-price]');
+
+				if (slug === 'purchase_assist' && !perks.purchase_assist) {
+					allowed = false;
+					row.title = i18n.perkLocked || 'Purple membership unlocks this add-on.';
+				} else {
+					row.removeAttribute('title');
+				}
+
 				row.hidden = !allowed;
 				row.classList.toggle('is-disabled', !allowed);
 				if (!allowed && input) {
 					input.checked = false;
 				}
+
+				if (slug === 'live_updates' && perks.free_sms && allowed && input) {
+					input.checked = true;
+					input.disabled = true;
+					if (priceEl) priceEl.textContent = i18n.smsIncluded || 'Included';
+					liveSelected = true;
+					return;
+				}
+				if (input) input.disabled = false;
+
 				if (allowed && input && input.checked) {
 					const price = addons[slug] ? Number(addons[slug].price || 0) : 0;
 					addonTotal += price;
@@ -287,7 +407,7 @@
 			});
 
 			if (phoneInput) {
-				phoneInput.required = liveSelected;
+				phoneInput.required = liveSelected || Boolean(perks.free_sms);
 			}
 
 			if (paymentAckWrap) {
@@ -310,9 +430,17 @@
 		};
 
 		form.addEventListener('xciv:venue-prefill', () => {
-			updateDeliveryHint();
+			liveQuote = null;
+			requestLiveQuote();
 			syncAddons();
 		});
+
+		if (venueIdInput) {
+			venueIdInput.addEventListener('change', () => {
+				liveQuote = null;
+				requestLiveQuote();
+			});
+		}
 
 		window.addEventListener('xciv:fulfillment', (event) => {
 			const mode = event.detail && event.detail.mode;
@@ -484,6 +612,17 @@
 			const data = new FormData(form);
 			data.set('action', 'xciv_booking_add_to_cart');
 			data.set('nonce', cfg.nonce || '');
+			try {
+				const riderMode =
+					document.documentElement.getAttribute('data-xciv-rider') ||
+					document.documentElement.getAttribute('data-xciv-rider-mode') ||
+					'';
+				if (riderMode) data.set('rider_mode', riderMode);
+				const milesAttr = document.documentElement.getAttribute('data-xciv-trip-miles');
+				if (milesAttr) data.set('cargo_miles', milesAttr);
+			} catch (e) {
+				/* ignore */
+			}
 
 			if (submitBtn) {
 				submitBtn.disabled = true;

@@ -222,3 +222,105 @@
 		grid-template-columns: 1fr;
 	}
 }
+
+.xciv-admin__dispatch {
+	margin-bottom: 1.25rem;
+}
+
+.xciv-admin__dispatch-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 0.75rem;
+	margin-bottom: 0.85rem;
+}
+
+.xciv-admin__dispatch-head h2 {
+	margin: 0 0 0.25rem;
+}
+
+.xciv-dispatch-list {
+	display: grid;
+	gap: 0.65rem;
+}
+
+.xciv-dispatch-row {
+	display: grid;
+	gap: 0.55rem;
+	padding: 0.85rem 1rem;
+	border: 1px solid #dcdcde;
+	border-radius: 0.75rem;
+	background: #fff;
+}
+
+.xciv-dispatch-row__main {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.45rem 0.85rem;
+	align-items: center;
+	font-size: 0.92rem;
+}
+
+.xciv-dispatch-badge {
+	display: inline-flex;
+	padding: 0.15rem 0.5rem;
+	border-radius: 999px;
+	background: #1d2327;
+	color: #f0f0f1;
+	font-size: 0.72rem;
+	font-weight: 700;
+	letter-spacing: 0.02em;
+}
+
+.xciv-dispatch-row__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	align-items: center;
+}
+
+.xciv-dispatch-empty {
+	margin: 0;
+	color: #646970;
+}
+
+.xciv-dispatch-dialog {
+	border: none;
+	border-radius: 0.85rem;
+	padding: 0;
+	max-width: 28rem;
+	width: calc(100% - 2rem);
+}
+
+.xciv-dispatch-thread {
+	margin: 0;
+	padding: 1rem;
+}
+
+.xciv-dispatch-thread header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 0.75rem;
+}
+
+.xciv-dispatch-thread__msgs {
+	max-height: 14rem;
+	overflow: auto;
+	border: 1px solid #dcdcde;
+	border-radius: 0.5rem;
+	padding: 0.65rem;
+	margin-bottom: 0.65rem;
+	background: #f6f7f7;
+}
+
+.xciv-dispatch-thread__compose {
+	display: grid;
+	gap: 0.45rem;
+}
+
+.xciv-venues-table input[type="text"],
+.xciv-venues-table input[type="number"] {
+	max-width: 100%;
+}

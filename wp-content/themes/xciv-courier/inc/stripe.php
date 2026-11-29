@@ -368,6 +368,13 @@ function xciv_stripe_handle_event( array $event ) {
 			return xciv_stripe_handle_payment_intent_succeeded( $obj );
 		case 'charge.refunded':
 			return xciv_stripe_handle_charge_refunded( $obj );
+		case 'invoice.paid':
+			return xciv_stripe_handle_invoice_paid( $obj );
+		case 'invoice.payment_failed':
+			return xciv_stripe_handle_invoice_payment_failed( $obj );
+		case 'customer.subscription.updated':
+		case 'customer.subscription.deleted':
+			return xciv_stripe_handle_subscription_event( $obj, $type );
 		default:
 			return array( 'ignored' => true, 'type' => $type );
 	}
@@ -404,6 +411,13 @@ function xciv_stripe_handle_checkout_session_completed( array $session ): array 
 	if ( $user_id <= 0 ) {
 		$out['actions'][] = 'no_user';
 		return $out;
+	}
+
+	if ( ! empty( $session['customer'] ) && defined( 'XCIV_META_STRIPE_CUSTOMER' ) ) {
+		update_user_meta( $user_id, XCIV_META_STRIPE_CUSTOMER, sanitize_text_field( (string) $session['customer'] ) );
+	}
+	if ( ! empty( $session['subscription'] ) && defined( 'XCIV_META_STRIPE_SUB' ) ) {
+		update_user_meta( $user_id, XCIV_META_STRIPE_SUB, sanitize_text_field( (string) $session['subscription'] ) );
 	}
 
 	if ( ! empty( $meta['order_id'] ) && function_exists( 'wc_get_order' ) ) {
@@ -561,6 +575,192 @@ function xciv_stripe_handle_charge_refunded( array $charge ): array {
 }
 
 /**
+ * Resolve WP user from Stripe customer / metadata / subscription.
+ *
+ * @param array<string, mixed> $obj Stripe object.
+ */
+function xciv_stripe_resolve_user_id( array $obj ): int {
+	$meta = isset( $obj['metadata'] ) && is_array( $obj['metadata'] ) ? $obj['metadata'] : array();
+	if ( ! empty( $meta['user_id'] ) ) {
+		return (int) $meta['user_id'];
+	}
+	$customer = '';
+	if ( ! empty( $obj['customer'] ) && is_string( $obj['customer'] ) ) {
+		$customer = (string) $obj['customer'];
+	}
+	if ( $customer !== '' && defined( 'XCIV_META_STRIPE_CUSTOMER' ) ) {
+		$users = get_users(
+			array(
+				'meta_key'   => XCIV_META_STRIPE_CUSTOMER,
+				'meta_value' => $customer,
+				'number'     => 1,
+				'fields'     => 'ID',
+			)
+		);
+		if ( $users ) {
+			return (int) $users[0];
+		}
+	}
+	$sub = '';
+	if ( ! empty( $obj['id'] ) && str_starts_with( (string) $obj['id'], 'sub_' ) ) {
+		$sub = (string) $obj['id'];
+	} elseif ( ! empty( $obj['subscription'] ) && is_string( $obj['subscription'] ) ) {
+		$sub = (string) $obj['subscription'];
+	}
+	if ( $sub !== '' && defined( 'XCIV_META_STRIPE_SUB' ) ) {
+		$users = get_users(
+			array(
+				'meta_key'   => XCIV_META_STRIPE_SUB,
+				'meta_value' => $sub,
+				'number'     => 1,
+				'fields'     => 'ID',
+			)
+		);
+		if ( $users ) {
+			return (int) $users[0];
+		}
+	}
+	return 0;
+}
+
+/**
+ * invoice.paid → renew / activate membership for the billing period.
+ *
+ * @param array<string, mixed> $invoice Invoice.
+ * @return array<string, mixed>
+ */
+function xciv_stripe_handle_invoice_paid( array $invoice ): array {
+	$user_id = xciv_stripe_resolve_user_id( $invoice );
+	$meta    = isset( $invoice['lines']['data'][0]['metadata'] ) && is_array( $invoice['lines']['data'][0]['metadata'] )
+		? $invoice['lines']['data'][0]['metadata']
+		: ( isset( $invoice['metadata'] ) && is_array( $invoice['metadata'] ) ? $invoice['metadata'] : array() );
+	$plan    = isset( $meta['plan'] ) ? sanitize_title( (string) $meta['plan'] ) : '';
+
+	if ( $user_id <= 0 ) {
+		return array( 'ignored' => true, 'reason' => 'no_user' );
+	}
+	if ( $plan === '' ) {
+		$plan = (string) get_user_meta( $user_id, XCIV_META_MEMBERSHIP_PLAN, true );
+	}
+	if ( $plan === '' || ! function_exists( 'xciv_activate_membership' ) ) {
+		return array( 'ignored' => true, 'reason' => 'no_plan' );
+	}
+
+	if ( ! empty( $invoice['customer'] ) && defined( 'XCIV_META_STRIPE_CUSTOMER' ) ) {
+		update_user_meta( $user_id, XCIV_META_STRIPE_CUSTOMER, sanitize_text_field( (string) $invoice['customer'] ) );
+	}
+	if ( ! empty( $invoice['subscription'] ) && defined( 'XCIV_META_STRIPE_SUB' ) ) {
+		update_user_meta( $user_id, XCIV_META_STRIPE_SUB, sanitize_text_field( (string) $invoice['subscription'] ) );
+	}
+
+	$plan_row = function_exists( 'xciv_get_membership_plan_by_slug' ) ? xciv_get_membership_plan_by_slug( $plan ) : null;
+	$period_end = isset( $invoice['lines']['data'][0]['period']['end'] ) ? (int) $invoice['lines']['data'][0]['period']['end'] : 0;
+
+	// Force expiry to Stripe period end when available.
+	$args = array(
+		'term_months' => (int) ( $plan_row['term_months'] ?? 1 ),
+	);
+	xciv_activate_membership( $user_id, $plan, $args );
+	if ( $period_end > 0 ) {
+		$expires = ( new DateTimeImmutable( '@' . $period_end ) )->setTimezone( wp_timezone() );
+		update_user_meta( $user_id, XCIV_META_MEMBERSHIP_EXPIRES, $expires->format( 'Y-m-d H:i:s' ) );
+		update_user_meta( $user_id, XCIV_META_MEMBERSHIP_STATUS, 'active' );
+		if ( function_exists( 'xciv_membership_clear_user_schedules' ) ) {
+			xciv_membership_clear_user_schedules( $user_id );
+			xciv_schedule_once( XCIV_CRON_MEMBERSHIP_EXPIRE, $period_end, array( $user_id ), 'xciv-memberships' );
+		}
+	}
+
+	return array(
+		'user_id' => $user_id,
+		'plan'    => $plan,
+		'actions' => array( 'membership_renewed' ),
+	);
+}
+
+/**
+ * invoice.payment_failed → past_due / dunning.
+ *
+ * @param array<string, mixed> $invoice Invoice.
+ * @return array<string, mixed>
+ */
+function xciv_stripe_handle_invoice_payment_failed( array $invoice ): array {
+	$user_id = xciv_stripe_resolve_user_id( $invoice );
+	if ( $user_id <= 0 ) {
+		return array( 'ignored' => true, 'reason' => 'no_user' );
+	}
+	if ( function_exists( 'xciv_end_membership' ) ) {
+		xciv_end_membership( $user_id, 'past_due' );
+	} else {
+		update_user_meta( $user_id, XCIV_META_MEMBERSHIP_STATUS, 'past_due' );
+	}
+	$user = get_userdata( $user_id );
+	if ( $user ) {
+		wp_mail(
+			$user->user_email,
+			__( 'XCIV Courier membership payment failed', 'xciv-courier' ),
+			__( "We could not renew your XCIV Courier membership. Update your payment method to keep perks active.\n\n— XCIV Courier", 'xciv-courier' )
+		);
+	}
+	return array( 'user_id' => $user_id, 'actions' => array( 'past_due' ) );
+}
+
+/**
+ * customer.subscription.* → sync status / cancel.
+ *
+ * @param array<string, mixed> $sub  Subscription object.
+ * @param string               $type Event type.
+ * @return array<string, mixed>
+ */
+function xciv_stripe_handle_subscription_event( array $sub, string $type ): array {
+	$user_id = xciv_stripe_resolve_user_id( $sub );
+	if ( $user_id <= 0 ) {
+		return array( 'ignored' => true, 'reason' => 'no_user' );
+	}
+	if ( ! empty( $sub['id'] ) && defined( 'XCIV_META_STRIPE_SUB' ) ) {
+		update_user_meta( $user_id, XCIV_META_STRIPE_SUB, sanitize_text_field( (string) $sub['id'] ) );
+	}
+	if ( ! empty( $sub['customer'] ) && defined( 'XCIV_META_STRIPE_CUSTOMER' ) ) {
+		update_user_meta( $user_id, XCIV_META_STRIPE_CUSTOMER, sanitize_text_field( (string) $sub['customer'] ) );
+	}
+
+	$status = sanitize_key( (string) ( $sub['status'] ?? '' ) );
+	$meta   = isset( $sub['metadata'] ) && is_array( $sub['metadata'] ) ? $sub['metadata'] : array();
+	$plan   = isset( $meta['plan'] ) ? sanitize_title( (string) $meta['plan'] ) : (string) get_user_meta( $user_id, XCIV_META_MEMBERSHIP_PLAN, true );
+
+	if ( $type === 'customer.subscription.deleted' || in_array( $status, array( 'canceled', 'unpaid', 'incomplete_expired' ), true ) ) {
+		if ( function_exists( 'xciv_end_membership' ) ) {
+			xciv_end_membership( $user_id, 'cancelled' );
+		}
+		return array( 'user_id' => $user_id, 'actions' => array( 'subscription_cancelled' ), 'status' => $status );
+	}
+
+	if ( $status === 'past_due' || $status === 'unpaid' ) {
+		if ( function_exists( 'xciv_end_membership' ) ) {
+			xciv_end_membership( $user_id, 'past_due' );
+		}
+		return array( 'user_id' => $user_id, 'actions' => array( 'past_due' ), 'status' => $status );
+	}
+
+	if ( in_array( $status, array( 'active', 'trialing' ), true ) && $plan !== '' && function_exists( 'xciv_activate_membership' ) ) {
+		$period_end = isset( $sub['current_period_end'] ) ? (int) $sub['current_period_end'] : 0;
+		$plan_row   = function_exists( 'xciv_get_membership_plan_by_slug' ) ? xciv_get_membership_plan_by_slug( $plan ) : null;
+		xciv_activate_membership(
+			$user_id,
+			$plan,
+			array( 'term_months' => (int) ( $plan_row['term_months'] ?? 1 ) )
+		);
+		if ( $period_end > 0 ) {
+			$expires = ( new DateTimeImmutable( '@' . $period_end ) )->setTimezone( wp_timezone() );
+			update_user_meta( $user_id, XCIV_META_MEMBERSHIP_EXPIRES, $expires->format( 'Y-m-d H:i:s' ) );
+		}
+		return array( 'user_id' => $user_id, 'actions' => array( 'subscription_active' ), 'status' => $status );
+	}
+
+	return array( 'user_id' => $user_id, 'actions' => array( 'subscription_synced' ), 'status' => $status );
+}
+
+/**
  * Create Checkout Session for a membership plan.
  *
  * @param WP_REST_Request $request Request.
@@ -590,33 +790,52 @@ function xciv_stripe_rest_create_checkout( WP_REST_Request $request ) {
 	);
 	$cancel = add_query_arg( 'xciv_stripe', 'cancel', $account );
 
+	$interval = ( (string) ( $plan['interval'] ?? 'monthly' ) ) === 'yearly' ? 'year' : 'month';
+
+	$metadata = array(
+		'user_id'     => (string) $user_id,
+		'plan'        => $plan_slug,
+		'family'      => (string) ( $plan['family'] ?? '' ),
+		'interval'    => (string) ( $plan['interval'] ?? '' ),
+		'term_months' => (string) ( $plan['term_months'] ?? 1 ),
+		'source'      => 'xciv_membership',
+	);
+
 	$body = array(
-		'mode'                => 'payment',
-		'success_url'         => $success,
-		'cancel_url'          => $cancel,
-		'client_reference_id' => (string) $user_id,
-		'customer_email'      => (string) $user->user_email,
-		'line_items'          => array(
+		'mode'                 => 'subscription',
+		'success_url'          => $success,
+		'cancel_url'           => $cancel,
+		'client_reference_id'  => (string) $user_id,
+		'customer_email'       => (string) $user->user_email,
+		'line_items'           => array(
 			array(
 				'quantity'   => 1,
 				'price_data' => array(
-					'currency'     => $currency,
-					'unit_amount'  => (int) round( ( (float) $plan['amount_raw'] ) * 100 ),
+					'currency'    => $currency,
+					'unit_amount' => (int) round( ( (float) $plan['amount_raw'] ) * 100 ),
+					'recurring'   => array(
+						'interval' => $interval,
+					),
 					'product_data' => array(
-						'name' => (string) $plan['name'] . ' (' . (string) $plan['interval'] . ')',
+						'name'     => (string) $plan['name'] . ' (' . (string) $plan['interval'] . ')',
+						'metadata' => $metadata,
 					),
 				),
 			),
 		),
-		'metadata'            => array(
-			'user_id'      => (string) $user_id,
-			'plan'         => $plan_slug,
-			'family'       => (string) ( $plan['family'] ?? '' ),
-			'interval'     => (string) ( $plan['interval'] ?? '' ),
-			'term_months'  => (string) ( $plan['term_months'] ?? 1 ),
-			'source'       => 'xciv_membership',
+		'metadata'             => $metadata,
+		'subscription_data'    => array(
+			'metadata' => $metadata,
 		),
 	);
+
+	$existing_customer = defined( 'XCIV_META_STRIPE_CUSTOMER' )
+		? (string) get_user_meta( $user_id, XCIV_META_STRIPE_CUSTOMER, true )
+		: '';
+	if ( $existing_customer !== '' ) {
+		$body['customer'] = $existing_customer;
+		unset( $body['customer_email'] );
+	}
 
 	$session = xciv_stripe_request( 'POST', 'checkout/sessions', $body );
 	if ( is_wp_error( $session ) ) {
