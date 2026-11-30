@@ -44,6 +44,21 @@ jobs:
           # Never ship node_modules to production.
           rm -rf node_modules
 
+      - name: Build shared XCIV SSO secret mu-plugin
+        if: ${{ secrets.SNFCC_XCIV_SSO_SECRET != '' }}
+        env:
+          SNFCC_XCIV_SSO_SECRET: ${{ secrets.SNFCC_XCIV_SSO_SECRET }}
+        run: |
+          set -euo pipefail
+          mkdir -p wp-content/mu-plugins
+          {
+            echo '<?php'
+            echo '/** Shared XCIV network SSO secret (deployed; not in git). */'
+            echo "if ( ! defined( 'SNFCC_XCIV_SSO_SECRET' ) ) {"
+            echo "	define( 'SNFCC_XCIV_SSO_SECRET', '${SNFCC_XCIV_SSO_SECRET}' );"
+            echo '}'
+          } > wp-content/mu-plugins/snfcc-xciv-sso-secret.php
+
       - name: Deploy XCIV Courier theme
         uses: wlixcc/SFTP-Deploy-Action@v1.2.4
         with:
@@ -67,6 +82,20 @@ jobs:
           local_path: "./wp-content/plugins/xciv-courier-core/*"
           remote_path: ${{ secrets.FTP_REMOTE_PATH }}/wp-content/plugins/xciv-courier-core/
           # false so SSH can mkdir the plugin folder on first deploy
+          sftp_only: false
+          delete_remote_files: false
+          sftpArgs: "-o StrictHostKeyChecking=no"
+
+      - name: Deploy shared XCIV SSO secret mu-plugin
+        if: ${{ secrets.SNFCC_XCIV_SSO_SECRET != '' }}
+        uses: wlixcc/SFTP-Deploy-Action@v1.2.4
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          port: 22
+          local_path: "./wp-content/mu-plugins/*"
+          remote_path: ${{ secrets.FTP_REMOTE_PATH }}/wp-content/mu-plugins/
           sftp_only: false
           delete_remote_files: false
           sftpArgs: "-o StrictHostKeyChecking=no"
