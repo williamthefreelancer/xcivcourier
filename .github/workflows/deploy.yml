@@ -45,11 +45,16 @@ jobs:
           rm -rf node_modules
 
       - name: Build shared XCIV SSO secret mu-plugin
-        if: ${{ secrets.SNFCC_XCIV_SSO_SECRET != '' }}
+        id: sso_secret
         env:
           SNFCC_XCIV_SSO_SECRET: ${{ secrets.SNFCC_XCIV_SSO_SECRET }}
         run: |
           set -euo pipefail
+          if [ -z "${SNFCC_XCIV_SSO_SECRET:-}" ]; then
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            echo "SNFCC_XCIV_SSO_SECRET not set — skipping mu-plugin."
+            exit 0
+          fi
           mkdir -p wp-content/mu-plugins
           {
             echo '<?php'
@@ -58,6 +63,7 @@ jobs:
             echo "	define( 'SNFCC_XCIV_SSO_SECRET', '${SNFCC_XCIV_SSO_SECRET}' );"
             echo '}'
           } > wp-content/mu-plugins/snfcc-xciv-sso-secret.php
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Deploy XCIV Courier theme
         uses: wlixcc/SFTP-Deploy-Action@v1.2.4
@@ -87,7 +93,7 @@ jobs:
           sftpArgs: "-o StrictHostKeyChecking=no"
 
       - name: Deploy shared XCIV SSO secret mu-plugin
-        if: ${{ secrets.SNFCC_XCIV_SSO_SECRET != '' }}
+        if: ${{ steps.sso_secret.outputs.built == 'true' }}
         uses: wlixcc/SFTP-Deploy-Action@v1.2.4
         with:
           server: ${{ secrets.FTP_SERVER }}
