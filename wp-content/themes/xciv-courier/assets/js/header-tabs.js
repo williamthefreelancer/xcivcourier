@@ -326,7 +326,7 @@
 
 	function initHeaderMenus() {
 		var roots = Array.prototype.slice.call(
-			document.querySelectorAll('[data-xciv-header-profile], [data-xciv-product-switcher]')
+			document.querySelectorAll('[data-xciv-header-profile]')
 		);
 		if (!roots.length) {
 			return;
@@ -334,12 +334,8 @@
 
 		function parts(root) {
 			return {
-				trigger: root.querySelector(
-					'[data-xciv-header-profile-trigger], [data-xciv-product-switcher-trigger]'
-				),
-				menu: root.querySelector(
-					'[data-xciv-header-profile-menu], [data-xciv-product-switcher-menu]'
-				),
+				trigger: root.querySelector('[data-xciv-header-profile-trigger]'),
+				menu: root.querySelector('[data-xciv-header-profile-menu]'),
 			};
 		}
 
