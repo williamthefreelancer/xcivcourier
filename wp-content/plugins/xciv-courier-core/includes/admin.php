@@ -301,11 +301,10 @@ function xciv_core_render_dashboard(): void {
 			<section class="xciv-admin__grid">
 				<article class="xciv-admin__card">
 					<h2><?php esc_html_e( 'Lead rider modes', 'xciv-courier-core' ); ?></h2>
-					<p><?php esc_html_e( 'Header chips for car, e-tricycle, and rideshare (Uber as passenger — no personal car).', 'xciv-courier-core' ); ?></p>
+					<p><?php esc_html_e( 'Header chips: Uber (rider travel) and e-tricycle (goods delivery). Self-drive car is off.', 'xciv-courier-core' ); ?></p>
 					<ul class="xciv-admin__pills">
-						<li class="<?php echo ! empty( $modes['car'] ) ? 'is-on' : 'is-off'; ?>"><?php esc_html_e( 'Car', 'xciv-courier-core' ); ?></li>
+						<li class="<?php echo ! empty( $modes['rideshare'] ) ? 'is-on' : 'is-off'; ?>"><?php esc_html_e( 'Uber', 'xciv-courier-core' ); ?></li>
 						<li class="<?php echo ! empty( $modes['tricycle'] ) ? 'is-on' : 'is-off'; ?>"><?php esc_html_e( 'E-Tricycle', 'xciv-courier-core' ); ?></li>
-						<li class="<?php echo ! empty( $modes['rideshare'] ) ? 'is-on' : 'is-off'; ?>"><?php esc_html_e( 'Rideshare', 'xciv-courier-core' ); ?></li>
 					</ul>
 					<p>
 						<a class="button button-primary" href="<?php echo esc_url( admin_url( 'admin.php?page=xciv-courier-rider' ) ); ?>">
@@ -419,15 +418,15 @@ function xciv_core_render_rider_page(): void {
 
 				<section class="xciv-admin__card">
 					<h2><?php esc_html_e( 'Enabled modes', 'xciv-courier-core' ); ?></h2>
-					<label class="xciv-admin__check"><input type="checkbox" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[lead_rider][modes][car]" value="1" <?php checked( ! empty( $lr['modes']['car'] ) ); ?>> <?php esc_html_e( 'Car (self-drive)', 'xciv-courier-core' ); ?></label>
-					<label class="xciv-admin__check"><input type="checkbox" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[lead_rider][modes][tricycle]" value="1" <?php checked( ! empty( $lr['modes']['tricycle'] ) ); ?>> <?php esc_html_e( 'E-Tricycle', 'xciv-courier-core' ); ?></label>
-					<label class="xciv-admin__check"><input type="checkbox" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[lead_rider][modes][rideshare]" value="1" <?php checked( ! empty( $lr['modes']['rideshare'] ) ); ?>> <?php esc_html_e( 'Rideshare / Uber (passenger, no personal car)', 'xciv-courier-core' ); ?></label>
+					<p class="description"><?php esc_html_e( 'Self-drive car is disabled. Uber = rider travel to the sit; E-Tricycle = goods / order delivery.', 'xciv-courier-core' ); ?></p>
+					<label class="xciv-admin__check"><input type="checkbox" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[lead_rider][modes][rideshare]" value="1" <?php checked( ! empty( $lr['modes']['rideshare'] ) ); ?>> <?php esc_html_e( 'Uber / rideshare (passenger travel to the sit)', 'xciv-courier-core' ); ?></label>
+					<label class="xciv-admin__check"><input type="checkbox" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[lead_rider][modes][tricycle]" value="1" <?php checked( ! empty( $lr['modes']['tricycle'] ) ); ?>> <?php esc_html_e( 'E-Tricycle (goods delivery)', 'xciv-courier-core' ); ?></label>
+					<input type="hidden" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[lead_rider][modes][car]" value="0">
 					<p>
 						<label for="xciv-default-mode"><?php esc_html_e( 'Default mode', 'xciv-courier-core' ); ?></label><br>
 						<select id="xciv-default-mode" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[lead_rider][default_mode]">
-							<option value="car" <?php selected( (string) $lr['default_mode'], 'car' ); ?>><?php esc_html_e( 'Car', 'xciv-courier-core' ); ?></option>
+							<option value="rideshare" <?php selected( (string) $lr['default_mode'], 'rideshare' ); ?>><?php esc_html_e( 'Uber / rideshare', 'xciv-courier-core' ); ?></option>
 							<option value="tricycle" <?php selected( (string) $lr['default_mode'], 'tricycle' ); ?>><?php esc_html_e( 'E-Tricycle', 'xciv-courier-core' ); ?></option>
-							<option value="rideshare" <?php selected( (string) $lr['default_mode'], 'rideshare' ); ?>><?php esc_html_e( 'Rideshare', 'xciv-courier-core' ); ?></option>
 						</select>
 					</p>
 				</section>
@@ -666,7 +665,7 @@ function xciv_core_fare_page_preserve_fields( array $settings ): void {
 	$map = is_array( $settings['map'] ?? null ) ? $settings['map'] : array();
 	$ff  = is_array( $settings['fulfillment'] ?? null ) ? $settings['fulfillment'] : array();
 
-	echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[lead_rider][default_mode]" value="' . esc_attr( (string) ( $lr['default_mode'] ?? 'car' ) ) . '">';
+	echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[lead_rider][default_mode]" value="' . esc_attr( (string) ( $lr['default_mode'] ?? 'rideshare' ) ) . '">';
 	foreach ( array( 'car', 'tricycle', 'rideshare' ) as $mode ) {
 		if ( ! empty( $lr['modes'][ $mode ] ) ) {
 			echo '<input type="hidden" name="' . esc_attr( XCIV_CORE_OPTION ) . '[lead_rider][modes][' . esc_attr( $mode ) . ']" value="1">';

@@ -1,8 +1,9 @@
 <?php
 /**
- * Lead rider delivery modes — car, e-tricycle, rideshare (no personal car).
+ * Lead rider delivery modes — rideshare (Uber passenger) + e-tricycle goods delivery.
  *
  * Settings live in XCIV Courier Core when active; theme falls back to defaults.
+ * Car / self-drive is disabled for this operator model.
  *
  * @package XCIV_Courier
  */
@@ -20,32 +21,32 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 function xciv_lead_rider_defaults(): array {
 	return array(
-		'modes'              => array(
-			'car'       => true,
+		'modes'                => array(
+			'car'       => false,
 			'tricycle'  => true,
 			'rideshare' => true,
 		),
-		'default_mode'       => 'car',
-		'tricycle_max_kg'    => 25,
-		'tricycle_max_liters'=> 80,
-		'tricycle_max_miles' => 8,
-		'tricycle_helmet'    => true,
-		'tricycle_rain_pause'=> true,
-		'rideshare_max_l'    => 45,
-		'rideshare_max_w'    => 35,
-		'rideshare_max_h'    => 25,
-		'rideshare_surge_min'=> 12,
+		'default_mode'         => 'rideshare',
+		'tricycle_max_kg'      => 25,
+		'tricycle_max_liters'  => 80,
+		'tricycle_max_miles'   => 8,
+		'tricycle_helmet'      => true,
+		'tricycle_rain_pause'  => true,
+		'rideshare_max_l'      => 45,
+		'rideshare_max_w'      => 35,
+		'rideshare_max_h'      => 25,
+		'rideshare_surge_min'  => 12,
 		'rideshare_cabin_only' => true,
-		'rideshare_no_drive' => true,
-		'car_max_miles'      => 18,
-		'notes_tricycle'     => __( 'Cargo fits rear basket / trunk box. Prefer flat routes under max range.', 'xciv-courier' ),
-		'notes_rideshare'    => __( 'You are a passenger — no personal vehicle. Keep parcels cabin-safe; no oversized trunk loads.', 'xciv-courier' ),
+		'rideshare_no_drive'   => true,
+		'car_max_miles'        => 18,
+		'notes_tricycle'       => __( 'Goods delivery by e-tricycle — cargo in rear basket / trunk box; prefer flat routes under max range.', 'xciv-courier' ),
+		'notes_rideshare'      => __( 'Rider travels by Uber as a passenger — no personal car. Cabin-safe parcels only.', 'xciv-courier' ),
 		// Private base — street address comes from Core admin / wp-config only.
-		'base_address'       => '',
-		'base_lat'           => 35.3186178,
-		'base_lng'           => -80.6997960,
-		'base_public_label'  => 'University City',
-		'base_public_zip'    => '28262',
+		'base_address'         => '',
+		'base_lat'             => 35.3186178,
+		'base_lng'             => -80.6997960,
+		'base_public_label'    => 'University City',
+		'base_public_zip'      => '28262',
 	);
 }
 
@@ -186,31 +187,35 @@ function xciv_lead_rider_modes(): array {
 	$enabled  = is_array( $settings['modes'] ?? null ) ? $settings['modes'] : array();
 
 	$all = array(
-		'car'       => array(
-			'label' => __( 'Car', 'xciv-courier' ),
-			'short' => __( 'Car', 'xciv-courier' ),
-			'hint'  => __( 'Self-drive lead delivery by car.', 'xciv-courier' ),
+		'rideshare' => array(
+			'label' => __( 'Uber', 'xciv-courier' ),
+			'short' => __( 'Uber', 'xciv-courier' ),
+			'hint'  => (string) ( $settings['notes_rideshare'] ?? __( 'Rider travels by Uber as a passenger — no personal car.', 'xciv-courier' ) ),
 		),
 		'tricycle'  => array(
 			'label' => __( 'E-Tricycle', 'xciv-courier' ),
 			'short' => __( 'Trike', 'xciv-courier' ),
-			'hint'  => (string) ( $settings['notes_tricycle'] ?? '' ),
+			'hint'  => (string) ( $settings['notes_tricycle'] ?? __( 'Goods delivery by e-tricycle.', 'xciv-courier' ) ),
 		),
-		'rideshare' => array(
-			'label' => __( 'Rideshare', 'xciv-courier' ),
-			'short' => __( 'Uber', 'xciv-courier' ),
-			'hint'  => (string) ( $settings['notes_rideshare'] ?? '' ),
+		// Car kept for legacy settings only; defaults disable it.
+		'car'       => array(
+			'label' => __( 'Car', 'xciv-courier' ),
+			'short' => __( 'Car', 'xciv-courier' ),
+			'hint'  => __( 'Self-drive is not offered — use Uber or e-tricycle.', 'xciv-courier' ),
 		),
 	);
 
 	$out = array();
 	foreach ( $all as $key => $meta ) {
+		if ( $key === 'car' ) {
+			continue; // Never expose car chip on the front end.
+		}
 		if ( ! empty( $enabled[ $key ] ) ) {
 			$out[ $key ] = $meta;
 		}
 	}
 
-	return $out !== array() ? $out : array( 'car' => $all['car'] );
+	return $out !== array() ? $out : array( 'rideshare' => $all['rideshare'] );
 }
 
 /**
@@ -234,9 +239,9 @@ function xciv_lead_rider_icon( string $mode ): string {
 function xciv_lead_rider_controls_render(): string {
 	$modes    = xciv_lead_rider_modes();
 	$settings = xciv_lead_rider_settings();
-	$default  = (string) ( $settings['default_mode'] ?? 'car' );
-	if ( ! isset( $modes[ $default ] ) ) {
-		$default = (string) array_key_first( $modes );
+	$default  = (string) ( $settings['default_mode'] ?? 'rideshare' );
+	if ( $default === 'car' || ! isset( $modes[ $default ] ) ) {
+		$default = isset( $modes['rideshare'] ) ? 'rideshare' : (string) array_key_first( $modes );
 	}
 
 	ob_start();

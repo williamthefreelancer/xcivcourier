@@ -150,7 +150,7 @@
 		var hint = root.querySelector('[data-xciv-rider-hint]');
 		var configEl = root.querySelector('[data-xciv-rider-config]');
 		var storageKey = 'xciv_rider_mode';
-		var config = { default: 'car', modes: {}, limits: {} };
+		var config = { default: 'rideshare', modes: {}, limits: {} };
 
 		try {
 			if (configEl && configEl.textContent) {
@@ -161,8 +161,8 @@
 		}
 
 		function applyMode(mode, persist) {
-			if (!config.modes[mode]) {
-				mode = config.default || Object.keys(config.modes)[0] || 'car';
+			if (!config.modes[mode] || mode === 'car') {
+				mode = config.default || Object.keys(config.modes)[0] || 'rideshare';
 			}
 
 			buttons.forEach(function (btn) {
@@ -202,12 +202,26 @@
 			saved = null;
 		}
 
-		applyMode(saved || config.default || 'car', false);
+		if (saved === 'car') {
+			saved = null;
+		}
+		applyMode(saved || config.default || 'rideshare', false);
 
 		buttons.forEach(function (btn) {
 			btn.addEventListener('click', function () {
-				applyMode(btn.getAttribute('data-xciv-rider') || 'car', true);
+				applyMode(btn.getAttribute('data-xciv-rider') || 'rideshare', true);
 			});
+		});
+
+		// Soft guidance: Lead Delivery prefers Uber; goods-style services can flip to trike in booking form.
+		window.addEventListener('xciv:fulfillment', function (event) {
+			var detail = event && event.detail ? event.detail : {};
+			if (detail.mode === 'delivery' && config.modes.rideshare) {
+				var current = document.documentElement.getAttribute('data-xciv-rider');
+				if (!current || current === 'car') {
+					applyMode('rideshare', true);
+				}
+			}
 		});
 	}
 

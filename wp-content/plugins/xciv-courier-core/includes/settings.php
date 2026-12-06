@@ -20,11 +20,11 @@ function xciv_core_default_settings(): array {
 	return array(
 		'lead_rider' => array(
 			'modes'                => array(
-				'car'       => true,
+				'car'       => false,
 				'tricycle'  => true,
 				'rideshare' => true,
 			),
-			'default_mode'         => 'car',
+			'default_mode'         => 'rideshare',
 			'tricycle_max_kg'      => 25,
 			'tricycle_max_liters'  => 80,
 			'tricycle_max_miles'   => 8,
@@ -37,8 +37,8 @@ function xciv_core_default_settings(): array {
 			'rideshare_cabin_only' => true,
 			'rideshare_no_drive'   => true,
 			'car_max_miles'        => 18,
-			'notes_tricycle'       => 'Cargo fits rear basket / trunk box. Prefer flat routes under max range.',
-			'notes_rideshare'      => 'You are a passenger — no personal vehicle. Keep parcels cabin-safe; no oversized trunk loads.',
+			'notes_tricycle'       => 'Goods delivery by e-tricycle — cargo in rear basket / trunk box; prefer flat routes under max range.',
+			'notes_rideshare'      => 'Rider travels by Uber as a passenger — no personal car. Cabin-safe parcels only.',
 			// Private lead-rider base — street address is admin / wp-config only; never localize to the front end.
 			'base_address'         => '',
 			'base_lat'             => 35.3186178,
@@ -276,17 +276,18 @@ function xciv_core_sanitize_settings( $input ): array {
 	$modes = isset( $lr['modes'] ) && is_array( $lr['modes'] ) ? $lr['modes'] : array();
 
 	$out['lead_rider']['modes'] = array(
-		'car'       => ! empty( $modes['car'] ),
+		'car'       => false, // Self-drive disabled — Uber + e-tricycle only.
 		'tricycle'  => ! empty( $modes['tricycle'] ),
 		'rideshare' => ! empty( $modes['rideshare'] ),
 	);
-	if ( ! array_filter( $out['lead_rider']['modes'] ) ) {
-		$out['lead_rider']['modes']['car'] = true;
+	if ( empty( $out['lead_rider']['modes']['tricycle'] ) && empty( $out['lead_rider']['modes']['rideshare'] ) ) {
+		$out['lead_rider']['modes']['rideshare'] = true;
+		$out['lead_rider']['modes']['tricycle']  = true;
 	}
 
-	$default_mode = sanitize_key( (string) ( $lr['default_mode'] ?? 'car' ) );
-	if ( empty( $out['lead_rider']['modes'][ $default_mode ] ) ) {
-		$default_mode = 'car';
+	$default_mode = sanitize_key( (string) ( $lr['default_mode'] ?? 'rideshare' ) );
+	if ( $default_mode === 'car' || empty( $out['lead_rider']['modes'][ $default_mode ] ) ) {
+		$default_mode = ! empty( $out['lead_rider']['modes']['rideshare'] ) ? 'rideshare' : 'tricycle';
 	}
 	$out['lead_rider']['default_mode'] = $default_mode;
 

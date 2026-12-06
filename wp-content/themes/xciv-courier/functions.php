@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'XCIV_COURIER_VERSION', '0.10.2' );
+define( 'XCIV_COURIER_VERSION', '0.10.3' );
 define( 'XCIV_COURIER_DIR', get_template_directory() );
 define( 'XCIV_COURIER_URI', get_template_directory_uri() );
 
@@ -31,6 +31,7 @@ require_once XCIV_COURIER_DIR . '/inc/header-profile.php';
 require_once XCIV_COURIER_DIR . '/inc/lead-rider.php';
 require_once XCIV_COURIER_DIR . '/inc/pickup-hubs.php';
 require_once XCIV_COURIER_DIR . '/inc/breadcrumbs.php';
+require_once XCIV_COURIER_DIR . '/inc/locanto.php';
 
 /**
  * Register the custom booking form block.

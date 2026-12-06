@@ -86,7 +86,7 @@ function xciv_core_map_config(): array {
 		'hubs'             => function_exists( 'xciv_core_public_hubs' ) ? xciv_core_public_hubs( $settings ) : $settings['hubs'],
 		'venues'           => xciv_core_map_venues(),
 		'radii'            => $radii,
-		'riderMode'        => (string) ( $rider['default_mode'] ?? 'car' ),
+		'riderMode'        => (string) ( $rider['default_mode'] ?? 'rideshare' ),
 		'riderName'        => 'William A. Johnson',
 		'leafletImagePath' => XCIV_CORE_URI . 'assets/vendor/leaflet/images/',
 		'i18n'             => array(

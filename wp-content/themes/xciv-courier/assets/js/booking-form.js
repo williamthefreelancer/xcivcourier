@@ -100,6 +100,10 @@
 		let liveQuote = null;
 		let quoteTimer = null;
 		let quoteSeq = 0;
+		let slotTimer = null;
+		let slotSeq = 0;
+		let slotState = { available: true, message: '', checking: false };
+		let quoteFailed = false;
 
 		const selectedVenue = () => {
 			const id = venueIdInput ? String(venueIdInput.value || '').trim() : '';
@@ -168,6 +172,7 @@
 					const json = await res.json();
 					if (seq !== quoteSeq) return;
 					if (json && json.success && json.data) {
+						quoteFailed = false;
 						liveQuote = { ok: true, ...json.data };
 						if (venues[venueId]) {
 							venues[venueId].fee = Number(liveQuote.fee || 0);
@@ -182,6 +187,7 @@
 						return;
 					}
 					liveQuote = null;
+					quoteFailed = true;
 					if (json && json.data && json.data.out_of_range) {
 						if (deliveryHint) {
 							deliveryHint.textContent =
@@ -193,12 +199,23 @@
 						syncAddons();
 						return;
 					}
-					updateDeliveryHint();
+					if (deliveryHint) {
+						deliveryHint.textContent =
+							(json && json.data && json.data.message) ||
+							i18n.deliveryFailed ||
+							'Could not get a live delivery quote. Try again.';
+						deliveryHint.hidden = false;
+					}
 					syncAddons();
 				} catch (err) {
 					if (seq !== quoteSeq) return;
 					liveQuote = null;
-					updateDeliveryHint();
+					quoteFailed = true;
+					if (deliveryHint) {
+						deliveryHint.textContent =
+							i18n.deliveryFailed || 'Could not get a live delivery quote. Try again.';
+						deliveryHint.hidden = false;
+					}
 					syncAddons();
 				}
 			}, 280);
@@ -293,6 +310,85 @@
 			status.hidden = !message;
 			status.textContent = message;
 			status.dataset.error = isError ? 'true' : 'false';
+		};
+
+		const setSlotUi = (available, message, checking) => {
+			slotState = {
+				available: available !== false,
+				message: message || '',
+				checking: !!checking,
+			};
+			if (checking) {
+				setStatus(i18n.slotChecking || 'Checking slot availability…');
+				return;
+			}
+			if (!slotState.available) {
+				setStatus(
+					slotState.message ||
+						i18n.slotFull ||
+						'That time window is fully booked. Pick another slot.',
+					true
+				);
+				if (submitBtn) submitBtn.disabled = true;
+				if (nextBtn) nextBtn.disabled = true;
+				return;
+			}
+			if (slotState.message) {
+				setStatus(slotState.message);
+			}
+			if (submitBtn) submitBtn.disabled = false;
+			if (nextBtn) nextBtn.disabled = false;
+		};
+
+		const requestSlotCheck = () => {
+			if (!cfg.ajaxUrl || !cfg.nonce) return;
+			const startVal = startInput ? startInput.value : '';
+			const endVal = endInput ? endInput.value : '';
+			const calc = calcPrice(startVal, endVal);
+			if (!startVal || !endVal || !calc.valid) {
+				slotState = { available: true, message: '', checking: false };
+				return;
+			}
+			const hubId = hubIdInput ? String(hubIdInput.value || '') : '';
+			const seq = ++slotSeq;
+			setSlotUi(true, '', true);
+			clearTimeout(slotTimer);
+			slotTimer = setTimeout(async () => {
+				try {
+					const body = new FormData();
+					body.set('action', 'xciv_slot_check');
+					body.set('nonce', cfg.nonce || '');
+					body.set('start', startVal);
+					body.set('end', endVal);
+					body.set('hub_id', hubId);
+					const res = await fetch(cfg.ajaxUrl, {
+						method: 'POST',
+						credentials: 'same-origin',
+						body,
+					});
+					const json = await res.json();
+					if (seq !== slotSeq) return;
+					if (json && json.success && json.data) {
+						if (json.data.pending) {
+							setSlotUi(true, '', false);
+							return;
+						}
+						setSlotUi(
+							json.data.available !== false,
+							json.data.message ||
+								(json.data.available === false
+									? i18n.slotFull
+									: i18n.slotAvailable || 'This window is available.'),
+							false
+						);
+						return;
+					}
+					setSlotUi(true, '', false);
+				} catch (err) {
+					if (seq !== slotSeq) return;
+					setSlotUi(true, '', false);
+				}
+			}, 320);
 		};
 
 		const selectedService = () => {
@@ -422,11 +518,29 @@
 			renderEstimate(estimateFinal, calc, addonTotal);
 		};
 
+		const preferRiderForService = (service) => {
+			// Goods / shopping → e-tricycle; line sits → Uber passenger.
+			const goods = service === 'personal_shop' || service === 'secure_pickup';
+			const mode = goods ? 'tricycle' : 'rideshare';
+			try {
+				document.documentElement.setAttribute('data-xciv-rider', mode);
+				window.localStorage.setItem('xciv_rider_mode', mode);
+				window.dispatchEvent(
+					new CustomEvent('xciv:rider', {
+						detail: { mode, source: 'booking-service' },
+					})
+				);
+			} catch (e) {
+				/* ignore */
+			}
+		};
+
 		const refresh = () => {
 			syncServiceFields();
 			syncClaimant();
 			updateDeliveryHint();
 			syncAddons();
+			requestSlotCheck();
 		};
 
 		form.addEventListener('xciv:venue-prefill', () => {
@@ -515,6 +629,19 @@
 					setStatus(calc.message || i18n.invalidWindow || 'Check your start and end times.', true);
 					return false;
 				}
+				if (slotState.checking) {
+					setStatus(i18n.slotChecking || 'Checking slot availability…', true);
+					return false;
+				}
+				if (!slotState.available) {
+					setStatus(
+						slotState.message ||
+							i18n.slotFull ||
+							'That time window is fully booked. Pick another slot.',
+						true
+					);
+					return false;
+				}
 			}
 
 			if (step === 5) {
@@ -539,9 +666,16 @@
 			return true;
 		};
 
-		serviceInputs.forEach((input) => input.addEventListener('change', refresh));
+		serviceInputs.forEach((input) =>
+			input.addEventListener('change', () => {
+				preferRiderForService(selectedService());
+				refresh();
+			})
+		);
 		if (startInput) startInput.addEventListener('change', refresh);
 		if (endInput) endInput.addEventListener('change', refresh);
+		if (startInput) startInput.addEventListener('input', requestSlotCheck);
+		if (endInput) endInput.addEventListener('input', requestSlotCheck);
 		if (claimantSelect) claimantSelect.addEventListener('change', refresh);
 		form.querySelectorAll('[data-xciv-addon-input]').forEach((input) => {
 			input.addEventListener('change', refresh);
@@ -584,6 +718,30 @@
 			if (!calc.valid) {
 				showStep(3);
 				setStatus(calc.message || i18n.invalidWindow || 'Check your start and end times.', true);
+				return;
+			}
+
+			if (!slotState.available || slotState.checking) {
+				showStep(3);
+				setStatus(
+					slotState.message ||
+						i18n.slotFull ||
+						'That time window is fully booked. Pick another slot.',
+					true
+				);
+				return;
+			}
+
+			if (
+				fulfillmentMode() === 'delivery' &&
+				selectedVenue() &&
+				quoteFailed &&
+				!(liveQuote && liveQuote.ok)
+			) {
+				setStatus(
+					i18n.deliveryFailed || 'Could not get a live delivery quote. Try again.',
+					true
+				);
 				return;
 			}
 

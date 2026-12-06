@@ -881,7 +881,12 @@ function xciv_booking_enrich_venues( array $venues ): array {
 		$mins  = $static_mins;
 
 		if ( function_exists( 'xciv_fare_quote_nearest_hub' ) && ( $lat !== 0.0 || $lng !== 0.0 ) ) {
-			$quote = xciv_fare_quote_nearest_hub( $lat, $lng, $static_miles, $static_mins );
+			$allow_live = false;
+			if ( function_exists( 'xciv_fare_settings' ) ) {
+				$fare_settings = xciv_fare_settings();
+				$allow_live    = ! empty( $fare_settings['prefer_live'] );
+			}
+			$quote = xciv_fare_quote_nearest_hub( $lat, $lng, $static_miles, $static_mins, $allow_live );
 			if ( ! empty( $quote['out_of_range'] ) ) {
 				continue;
 			}
