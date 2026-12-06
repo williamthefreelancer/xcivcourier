@@ -18,6 +18,90 @@ const XCIV_BOOKING_PRODUCT_OPTION = 'xciv_booking_base_product_id';
 const XCIV_BOOKING_ADDONS_OPTION = 'xciv_booking_addon_product_ids';
 
 /**
+ * Build a /#book URL that prefills the correct service + venue fields.
+ *
+ * Maps venue name into event_name (drops/custom) or store_name (store queues),
+ * so customers land on the service they actually selected — not a blank form.
+ *
+ * @param array<string, mixed> $args {
+ *     @type string $service   Service slug.
+ *     @type string $venue     Venue id.
+ *     @type string $store     Venue / store display name.
+ *     @type string $loc       Street address.
+ *     @type string $city      Area label.
+ *     @type string $item      Brand / item hint (hold_spot).
+ *     @type string $event     Explicit event / drop name.
+ *     @type string $note      Optional note → brand_item / custom details.
+ * }
+ */
+function xciv_booking_book_url( array $args = array() ): string {
+	$service = sanitize_key( (string) ( $args['service'] ?? $args['xciv_service'] ?? '' ) );
+	$store   = sanitize_text_field( (string) ( $args['store'] ?? $args['xciv_store'] ?? '' ) );
+	$event   = sanitize_text_field( (string) ( $args['event'] ?? $args['xciv_event'] ?? '' ) );
+	$item    = sanitize_text_field( (string) ( $args['item'] ?? $args['xciv_item'] ?? '' ) );
+	$note    = sanitize_text_field( (string) ( $args['note'] ?? $args['xciv_note'] ?? '' ) );
+	$loc     = sanitize_text_field( (string) ( $args['loc'] ?? $args['xciv_loc'] ?? '' ) );
+	$city    = sanitize_text_field( (string) ( $args['city'] ?? $args['xciv_city'] ?? '' ) );
+	$venue   = sanitize_key( (string) ( $args['venue'] ?? $args['xciv_venue'] ?? '' ) );
+
+	$query = array();
+	if ( $service !== '' ) {
+		$query['xciv_service'] = $service;
+	}
+	if ( $venue !== '' ) {
+		$query['xciv_venue'] = $venue;
+	}
+	if ( $loc !== '' ) {
+		$query['xciv_loc'] = $loc;
+	}
+	if ( $city !== '' ) {
+		$query['xciv_city'] = $city;
+	}
+
+	// Drop / custom waits use event_name; store queues use store_name.
+	$event_services = array( 'hold_spot', 'custom' );
+	if ( in_array( $service, $event_services, true ) ) {
+		$event_val = $event !== '' ? $event : $store;
+		if ( $event_val !== '' ) {
+			$query['xciv_event'] = $event_val;
+		}
+		if ( $item === '' && $note !== '' ) {
+			$item = $note;
+		}
+		if ( $item !== '' ) {
+			$query['xciv_item'] = $item;
+		}
+	} else {
+		if ( $store !== '' ) {
+			$query['xciv_store'] = $store;
+		}
+		if ( $note !== '' && $service === 'personal_shop' ) {
+			$query['xciv_note'] = $note;
+		}
+	}
+
+	return add_query_arg( $query, home_url( '/#book' ) );
+}
+
+/**
+ * Book URL from a venue catalog row.
+ *
+ * @param array<string, mixed> $venue Venue.
+ */
+function xciv_booking_book_url_for_venue( array $venue ): string {
+	return xciv_booking_book_url(
+		array(
+			'service' => (string) ( $venue['service'] ?? '' ),
+			'venue'   => (string) ( $venue['id'] ?? '' ),
+			'store'   => (string) ( $venue['name'] ?? '' ),
+			'loc'     => (string) ( $venue['address'] ?? '' ),
+			'city'    => (string) ( $venue['area'] ?? '' ),
+			'note'    => (string) ( $venue['note'] ?? '' ),
+		)
+	);
+}
+
+/**
  * Service catalog used by the form + product seeder.
  *
  * @return array<string, array{label:string, description:string, fields:array<int, string>}>

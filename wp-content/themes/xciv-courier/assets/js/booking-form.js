@@ -258,6 +258,8 @@
 			hubHint.hidden = false;
 		};
 
+		let serviceLocked = false;
+
 		const applyFulfillment = (mode) => {
 			const next = mode === 'pickup' ? 'pickup' : 'delivery';
 			if (fulfillmentInput) fulfillmentInput.value = next;
@@ -265,8 +267,9 @@
 			syncHubHint(next, hubs[hubId] || null);
 			liveQuote = null;
 
-			// Pickup prefers secure_pickup when user hasn't moved off the default hold_spot.
-			if (next === 'pickup') {
+			// Pickup prefers secure_pickup only when the customer did not pick a specific service
+			// (e.g. from a listing / shop card). Never overwrite a locked venue service.
+			if (next === 'pickup' && !serviceLocked) {
 				const checked = form.querySelector('[data-xciv-service]:checked');
 				if (checked && checked.value === 'hold_spot') {
 					const pickupRadio = form.querySelector('[data-xciv-service][value="secure_pickup"]');
@@ -543,10 +546,17 @@
 			requestSlotCheck();
 		};
 
-		form.addEventListener('xciv:venue-prefill', () => {
+		form.addEventListener('xciv:venue-prefill', (event) => {
+			const detail = (event && event.detail) || {};
+			if (detail.lockedService) {
+				serviceLocked = true;
+			}
+			if (detail.service) {
+				preferRiderForService(detail.service);
+			}
 			liveQuote = null;
+			refresh();
 			requestLiveQuote();
-			syncAddons();
 		});
 
 		if (venueIdInput) {

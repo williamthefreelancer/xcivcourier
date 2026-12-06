@@ -1425,16 +1425,18 @@ function xciv_booking_venue_travel_label( array $venue ): string {
 function xciv_booking_render_venue_card( array $venue ): void {
 	$fee  = (float) ( $venue['delivery_fee'] ?? 0 );
 	$near = ! empty( $venue['near'] ) || $fee <= 0.0;
-	$book = add_query_arg(
-		array(
-			'xciv_venue' => (string) $venue['id'],
-			'xciv_service' => (string) $venue['service'],
-			'xciv_store' => (string) $venue['name'],
-			'xciv_loc'   => (string) $venue['address'],
-			'xciv_city' => (string) $venue['area'],
-		),
-		home_url( '/#book' )
-	);
+	$book = function_exists( 'xciv_booking_book_url_for_venue' )
+		? xciv_booking_book_url_for_venue( $venue )
+		: add_query_arg(
+			array(
+				'xciv_venue'   => (string) $venue['id'],
+				'xciv_service' => (string) $venue['service'],
+				'xciv_store'   => (string) $venue['name'],
+				'xciv_loc'     => (string) $venue['address'],
+				'xciv_city'    => (string) $venue['area'],
+			),
+			home_url( '/#book' )
+		);
 	$service_label = '';
 	if ( function_exists( 'xciv_booking_service_types' ) ) {
 		$types = xciv_booking_service_types();

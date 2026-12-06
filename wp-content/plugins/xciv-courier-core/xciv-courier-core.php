@@ -2,7 +2,7 @@
 /**
  * Plugin Name: XCIV Courier Core
  * Description: Ops dashboard, lead-rider modes, hubs, live delivery fare (Distance Matrix / geofences), and lead-rider map for XCIV Courier.
- * Version: 1.2.2
+ * Version: 1.2.3
  * Author: XCIV
  * Text Domain: xciv-courier-core
  * Requires at least: 6.4
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'XCIV_CORE_VERSION', '1.2.2' );
+define( 'XCIV_CORE_VERSION', '1.2.3' );
 define( 'XCIV_CORE_FILE', __FILE__ );
 define( 'XCIV_CORE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'XCIV_CORE_URI', plugin_dir_url( __FILE__ ) );
@@ -28,6 +28,7 @@ require_once XCIV_CORE_DIR . 'includes/fare.php';
 require_once XCIV_CORE_DIR . 'includes/map.php';
 require_once XCIV_CORE_DIR . 'includes/tracking.php';
 require_once XCIV_CORE_DIR . 'includes/venues.php';
+require_once XCIV_CORE_DIR . 'includes/payments.php';
 require_once XCIV_CORE_DIR . 'includes/admin.php';
 
 /**

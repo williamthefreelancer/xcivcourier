@@ -13,6 +13,18 @@
 				)
 			: [];
 
+	const setFieldValue = (form, selectors, value) => {
+		if (!value) return;
+		for (const sel of selectors) {
+			const el = form.querySelector(sel);
+			if (el) {
+				el.value = value;
+				return el;
+			}
+		}
+		return null;
+	};
+
 	const applyPrefill = (params) => {
 		const form = modal.querySelector('[data-xciv-booking-form]');
 		if (!form || !params) return;
@@ -26,22 +38,58 @@
 			}
 		}
 
+		const resolvedService =
+			service ||
+			(form.querySelector('[data-xciv-service]:checked') || {}).value ||
+			'';
+
 		const store = params.get('xciv_store') || '';
-		if (store) {
-			const storeInput = form.querySelector('[data-xciv-field="store_name"] input, input[name="store_name"]');
-			if (storeInput) storeInput.value = store;
+		const eventName = params.get('xciv_event') || '';
+		const item = params.get('xciv_item') || '';
+		const note = params.get('xciv_note') || '';
+
+		// Drop / custom → event_name (+ brand_item). Store queues → store_name.
+		if (resolvedService === 'hold_spot' || resolvedService === 'custom') {
+			setFieldValue(
+				form,
+				['[data-xciv-field="event_name"] input', 'input[name="event_name"]'],
+				eventName || store
+			);
+			setFieldValue(
+				form,
+				['[data-xciv-field="brand_item"] input', 'input[name="brand_item"]'],
+				item || note
+			);
+			if (resolvedService === 'custom' && note) {
+				setFieldValue(
+					form,
+					['[data-xciv-field="custom_details"] textarea', 'textarea[name="custom_details"]'],
+					note
+				);
+			}
+		} else {
+			setFieldValue(
+				form,
+				['[data-xciv-field="store_name"] input', 'input[name="store_name"]'],
+				store
+			);
+			if (resolvedService === 'personal_shop' && note) {
+				setFieldValue(
+					form,
+					['[data-xciv-field="shopping_list"] textarea', 'textarea[name="shopping_list"]'],
+					note
+				);
+			}
 		}
 
 		const loc = params.get('xciv_loc') || '';
 		if (loc) {
-			const locInput = form.querySelector('input[name="location"], textarea[name="location"]');
-			if (locInput) locInput.value = loc;
+			setFieldValue(form, ['input[name="location"]', 'textarea[name="location"]', '[data-xciv-location]'], loc);
 		}
 
 		const city = params.get('xciv_city') || '';
 		if (city) {
-			const cityInput = form.querySelector('input[name="city"]');
-			if (cityInput) cityInput.value = city;
+			setFieldValue(form, ['input[name="city"]', '[data-xciv-city]'], city);
 		}
 
 		const venueId = params.get('xciv_venue') || '';
@@ -51,7 +99,11 @@
 		form.dispatchEvent(
 			new CustomEvent('xciv:venue-prefill', {
 				bubbles: true,
-				detail: { venueId },
+				detail: {
+					venueId,
+					service: resolvedService,
+					lockedService: Boolean(service),
+				},
 			})
 		);
 	};
@@ -71,17 +123,26 @@
 		document.body.classList.remove('xciv-booking-modal-open');
 	};
 
+	const paramsFromOpener = (btn) => {
+		try {
+			const href = btn.getAttribute('href') || '';
+			if (href) return new URL(href, window.location.origin).searchParams;
+		} catch (err) {
+			/* ignore */
+		}
+		const service = btn.getAttribute('data-xciv-service') || '';
+		if (service) {
+			const p = new URLSearchParams();
+			p.set('xciv_service', service);
+			return p;
+		}
+		return new URLSearchParams();
+	};
+
 	openers.forEach((btn) => {
 		btn.addEventListener('click', (event) => {
 			event.preventDefault();
-			let params = null;
-			try {
-				const href = btn.getAttribute('href') || '';
-				if (href) params = new URL(href, window.location.origin).searchParams;
-			} catch (err) {
-				params = null;
-			}
-			open(params);
+			open(paramsFromOpener(btn));
 		});
 	});
 

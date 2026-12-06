@@ -179,7 +179,9 @@ function xciv_shop_render_service_panels(): void {
 				'fit'     => '',
 				'window'  => '',
 			);
-			$url  = xciv_shop_book_url( array( 'xciv_service' => (string) $slug ) );
+			$url = function_exists( 'xciv_booking_book_url' )
+				? xciv_booking_book_url( array( 'service' => (string) $slug ) )
+				: xciv_shop_book_url( array( 'xciv_service' => (string) $slug ) );
 			?>
 			<section class="xciv-panel xciv-panel--<?php echo esc_attr( $mod ); ?> xciv-shop-panel">
 				<header class="xciv-panel__head">
