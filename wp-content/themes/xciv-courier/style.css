@@ -4,7 +4,7 @@ Theme URI: https://xcivcourier.com
 Author: SUPR XCIV PLATFORM HOLDINGS LLC
 Author URI: mailto:support@xcivcourier.com
 Description: Block theme for XCIV Courier. Site layouts via the Site Editor + Kadence Blocks; custom booking form block only.
-Version: 0.9.13
+Version: 0.10.5
 Requires at least: 6.4
 Tested up to: 6.8
 Requires PHP: 8.1
@@ -882,6 +882,38 @@ header .xciv-header-profile__item--danger:focus-visible {
 		max-width: 36rem;
 		line-height: 1.45;
 	}
+}
+
+/* Footer legal nav */
+.xciv-footer-legal {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.15rem 0;
+	margin: 0.65rem 0 0.35rem;
+	font-size: 0.875rem;
+	line-height: 1.4;
+}
+
+.xciv-footer-legal__link {
+	color: var(--wp--preset--color--muted, #9aa3ad);
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+.xciv-footer-legal__link:hover,
+.xciv-footer-legal__link:focus-visible {
+	color: var(--wp--preset--color--accent, #c4a35a);
+}
+
+.xciv-footer-legal__sep {
+	color: var(--wp--preset--color--muted, #9aa3ad);
+	opacity: 0.7;
+	padding: 0 0.2rem;
+}
+
+.xciv-locanto-link {
+	margin: 0.35rem 0 0;
 }
 
 @media (max-width: 639px) {

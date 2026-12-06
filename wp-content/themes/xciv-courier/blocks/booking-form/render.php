@@ -247,7 +247,27 @@ $steps = array(
 
 			<label class="xciv-booking__check">
 				<input type="checkbox" name="agreement" value="1" required>
-				<span><?php esc_html_e( 'I agree: no line cutting, no stock guarantee, waiting only where allowed, and I (or my claimant) will show for checkout.', 'xciv-courier' ); ?></span>
+				<span>
+					<?php
+					$terms_url = function_exists( 'xciv_legal_page_url' )
+						? xciv_legal_page_url( 'terms' )
+						: home_url( '/terms/' );
+					echo wp_kses(
+						sprintf(
+							/* translators: %s: terms URL */
+							__( 'I agree to the <a href="%s" target="_blank" rel="noopener noreferrer">Terms</a>: no line cutting, no stock guarantee, waiting only where allowed, and I (or my claimant) will show for checkout.', 'xciv-courier' ),
+							esc_url( $terms_url )
+						),
+						array(
+							'a' => array(
+								'href'   => true,
+								'target' => true,
+								'rel'    => true,
+							),
+						)
+					);
+					?>
+				</span>
 			</label>
 
 			<p class="xciv-booking__hint" data-xciv-estimate-final></p>
