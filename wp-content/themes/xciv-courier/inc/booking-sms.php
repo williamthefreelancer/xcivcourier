@@ -73,7 +73,10 @@ function xciv_sms_settings(): array {
  * Whether the official SMS Alert plugin is loaded.
  */
 function xciv_sms_plugin_ready(): bool {
-	return has_action( 'sa_send_sms' ) || class_exists( 'SMSAlert_WC_Order_SMS', false ) || defined( 'SMSALERT_PLUGIN_NAME' );
+	return has_action( 'sa_send_sms' )
+		|| class_exists( 'SmsAlertcURLOTP', false )
+		|| class_exists( 'SMSAlert_WC_Order_SMS', false )
+		|| defined( 'SMSALERT_PLUGIN_NAME' );
 }
 
 /**
@@ -148,7 +151,41 @@ function xciv_sms_send( string $to, string $body ) {
 		return true;
 	}
 
-	if ( ! xciv_sms_is_configured() ) {
+	// Plugin may be active before it registers sa_send_sms; call the gateway class directly.
+	if ( class_exists( 'SmsAlertcURLOTP', false ) && is_callable( array( 'SmsAlertcURLOTP', 'sendsms' ) ) ) {
+		$raw = SmsAlertcURLOTP::sendsms(
+			array(
+				'number'   => $to,
+				'sms_body' => $body,
+			)
+		);
+
+		if ( $raw === false || $raw === '' ) {
+			return new WP_Error(
+				'xciv_sms_plugin',
+				__( 'SMS Alert plugin could not send (check username, password, and sender ID under WooCommerce → SMS Alert).', 'xciv-courier' )
+			);
+		}
+
+		$data   = is_string( $raw ) ? json_decode( $raw, true ) : null;
+		$status = is_array( $data ) ? strtolower( (string) ( $data['status'] ?? '' ) ) : '';
+		if ( $status === 'error' ) {
+			$message = __( 'SMS Alert rejected the request.', 'xciv-courier' );
+			if ( is_array( $data ) ) {
+				if ( ! empty( $data['description']['desc'] ) ) {
+					$message = (string) $data['description']['desc'];
+				} elseif ( is_string( $data['description'] ?? null ) ) {
+					$message = (string) $data['description'];
+				}
+			}
+			return new WP_Error( 'xciv_sms_plugin', $message, array( 'body' => $data ) );
+		}
+
+		do_action( 'xciv_sms_sent', $to, $body, is_array( $data ) ? $data : array( 'via' => 'SmsAlertcURLOTP' ) );
+		return true;
+	}
+
+	if ( ! xciv_sms_is_configured() || $settings['api_key'] === '' || $settings['sender'] === '' ) {
 		return new WP_Error(
 			'xciv_sms_unconfigured',
 			__( 'SMS Alert is not configured. Install/activate the SMS Alert plugin or set API key + sender ID.', 'xciv-courier' )
