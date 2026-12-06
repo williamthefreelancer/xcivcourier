@@ -390,3 +390,23 @@
 .xciv-venues-table input[type="number"] {
 	max-width: 100%;
 }
+
+.xciv-admin__radar-card {
+	margin-bottom: 1rem;
+	background:
+		radial-gradient(120% 140% at 100% 0%, rgba(232, 93, 76, 0.12), transparent 50%),
+		linear-gradient(165deg, #0c0f12 0%, #171c22 100%);
+	border: 1px solid #1d2327;
+	color: #f2efe8;
+}
+
+.xciv-admin__radar-card .xciv-demand-radar__titles strong,
+.xciv-admin__radar-card .xciv-demand-radar__rank-body strong,
+.xciv-admin__radar-card .xciv-demand-radar__chip strong {
+	color: #f2efe8;
+}
+
+.xciv-admin__radar-card .description,
+.xciv-admin__radar-card .xciv-demand-radar__titles span {
+	color: #9aa3ad;
+}

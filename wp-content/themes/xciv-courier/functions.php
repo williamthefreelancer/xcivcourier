@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'XCIV_COURIER_VERSION', '0.10.5' );
+define( 'XCIV_COURIER_VERSION', '0.10.8' );
 define( 'XCIV_COURIER_DIR', get_template_directory() );
 define( 'XCIV_COURIER_URI', get_template_directory_uri() );
 
@@ -82,10 +82,63 @@ function xciv_courier_enqueue_assets(): void {
 			array(),
 			XCIV_COURIER_VERSION
 		);
+		if ( function_exists( 'xciv_core_enqueue_demand_radar_assets' ) ) {
+			xciv_core_enqueue_demand_radar_assets( false );
+		}
 	}
 }
 add_action( 'wp_enqueue_scripts', 'xciv_courier_enqueue_assets' );
 add_action( 'enqueue_block_editor_assets', 'xciv_courier_enqueue_assets' );
+
+/**
+ * Inject corridor Demand Radar on the homepage for visitors (and logged-in owners).
+ *
+ * Uses real booking volume. Skips if the shortcode is already in page content.
+ *
+ * @param string $content Post content.
+ */
+function xciv_courier_inject_home_demand_radar( string $content ): string {
+	if ( is_admin() || ! is_front_page() || ! in_the_loop() || ! is_main_query() ) {
+		return $content;
+	}
+	if ( ! function_exists( 'xciv_core_render_demand_radar' ) ) {
+		return $content;
+	}
+	if ( str_contains( $content, 'data-xciv-demand-radar' ) || str_contains( $content, 'xciv-home-radar' ) ) {
+		return $content;
+	}
+
+	$section = sprintf(
+		'<section class="xciv-home-radar" aria-label="%1$s">%2$s</section>',
+		esc_attr__( 'Corridor demand radar', 'xciv-courier' ),
+		xciv_core_render_demand_radar(
+			array(
+				'height' => '480px',
+				'mode'   => 'public',
+				'window' => '30d',
+			)
+		)
+	);
+
+	// Prefer after hero, before Do / Don’t section.
+	if ( str_contains( $content, 'kb-row-layout-id11_do_head' ) ) {
+		return (string) preg_replace(
+			'/(<div[^>]*\bkb-row-layout-id11_do_head\b[^>]*>)/',
+			$section . '$1',
+			$content,
+			1
+		);
+	}
+
+	// Fallback: after first Kadence row.
+	if ( preg_match( '/<\/div>\s*(?=<div[^>]*\bkb-row-layout-wrap\b)/', $content, $m, PREG_OFFSET_CAPTURE ) ) {
+		$pos = (int) $m[0][1] + strlen( $m[0][0] );
+		return substr( $content, 0, $pos ) . $section . substr( $content, $pos );
+	}
+
+	return $section . $content;
+}
+add_filter( 'the_content', 'xciv_courier_inject_home_demand_radar', 25 );
 
 /**
  * Booking popup assets (form + modal) — available sitewide for CTA openers.

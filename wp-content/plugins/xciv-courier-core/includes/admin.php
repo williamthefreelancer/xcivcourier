@@ -124,6 +124,10 @@ function xciv_core_admin_assets( string $hook ): void {
 			)
 		);
 	}
+
+	if ( strpos( $hook, 'xciv-courier-dispatch' ) !== false && function_exists( 'xciv_core_enqueue_demand_radar_assets' ) ) {
+		xciv_core_enqueue_demand_radar_assets( true );
+	}
 }
 add_action( 'admin_enqueue_scripts', 'xciv_core_admin_assets' );
 
@@ -952,6 +956,20 @@ function xciv_core_render_dispatch_page(): void {
 		static function (): void {
 			$stages = function_exists( 'xciv_booking_status_stages' ) ? xciv_booking_status_stages() : array();
 			?>
+			<section class="xciv-admin__card xciv-admin__radar-card">
+				<?php
+				if ( function_exists( 'xciv_core_render_demand_radar' ) ) {
+					echo xciv_core_render_demand_radar( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- markup escaped in renderer.
+						array(
+							'height'    => '420px',
+							'mode'      => 'owner',
+							'show_rank' => '1',
+							'window'    => '30d',
+						)
+					);
+				}
+				?>
+			</section>
 			<section class="xciv-admin__card xciv-admin__dispatch xciv-admin__dispatch--full" data-xciv-dispatch data-xciv-dispatch-full="1">
 				<div class="xciv-admin__dispatch-head">
 					<div>

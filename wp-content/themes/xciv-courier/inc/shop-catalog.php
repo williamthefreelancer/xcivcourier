@@ -115,8 +115,12 @@ function xciv_shop_render_booking_panel(): void {
 				</dd>
 			</div>
 			<div class="xciv-panel__row">
-				<dt><?php esc_html_e( 'Schedule', 'xciv-courier' ); ?></dt>
-				<dd><?php esc_html_e( 'Sunday–Wednesday · Charlotte & Harrisburg, NC', 'xciv-courier' ); ?></dd>
+				<dt><?php esc_html_e( 'Hours available', 'xciv-courier' ); ?></dt>
+				<dd><?php esc_html_e( 'Sun–Wed · 5:30 AM–8:00 PM', 'xciv-courier' ); ?></dd>
+			</div>
+			<div class="xciv-panel__row">
+				<dt><?php esc_html_e( 'Located in', 'xciv-courier' ); ?></dt>
+				<dd><?php esc_html_e( 'Charlotte & Harrisburg, NC', 'xciv-courier' ); ?></dd>
 			</div>
 		</dl>
 		<a class="xciv-shop-panel__cta" href="<?php echo esc_url( $url ); ?>" data-xciv-booking-open>
