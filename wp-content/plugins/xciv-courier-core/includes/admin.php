@@ -567,13 +567,13 @@ function xciv_core_render_map_page(): void {
 
 				<section class="xciv-admin__card">
 					<h2><?php esc_html_e( 'Provider', 'xciv-courier-core' ); ?></h2>
-					<p><?php esc_html_e( 'Choose Mapbox for styled GL maps, or Custom for Leaflet + OpenStreetMap (no token required).', 'xciv-courier-core' ); ?></p>
+					<p><?php esc_html_e( 'Choose Mapbox for styled GL maps, or Custom for Leaflet. A Mapbox token is optional for Custom, but when set it powers Leaflet tiles and geocoding (otherwise Carto/OSM + Nominatim).', 'xciv-courier-core' ); ?></p>
 					<label class="xciv-admin__check"><input type="radio" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[map][provider]" value="mapbox" <?php checked( (string) $map['provider'], 'mapbox' ); ?>> <?php esc_html_e( 'Mapbox', 'xciv-courier-core' ); ?></label>
 					<label class="xciv-admin__check"><input type="radio" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[map][provider]" value="custom" <?php checked( (string) $map['provider'], 'custom' ); ?>> <?php esc_html_e( 'Custom (Leaflet / OSM)', 'xciv-courier-core' ); ?></label>
 					<p><label><?php esc_html_e( 'Mapbox access token', 'xciv-courier-core' ); ?><br>
 						<input type="text" class="large-text" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[map][mapbox_token]" value="<?php echo esc_attr( (string) $map['mapbox_token'] ); ?>" placeholder="pk.…" autocomplete="off">
 					</label></p>
-					<p class="description"><?php esc_html_e( 'Or define XCIV_MAPBOX_TOKEN in wp-config.php. If Mapbox is selected without a token, the custom map is used automatically.', 'xciv-courier-core' ); ?></p>
+					<p class="description"><?php esc_html_e( 'Or define XCIV_MAPBOX_TOKEN in wp-config.php. Used by Mapbox GL and by Custom/Leaflet for tiles + geocoding. If Mapbox is selected without a token, the custom map is used automatically.', 'xciv-courier-core' ); ?></p>
 					<p><label><?php esc_html_e( 'Mapbox style URL', 'xciv-courier-core' ); ?><br>
 						<input type="text" class="large-text" name="<?php echo esc_attr( XCIV_CORE_OPTION ); ?>[map][mapbox_style]" value="<?php echo esc_attr( (string) $map['mapbox_style'] ); ?>">
 					</label></p>

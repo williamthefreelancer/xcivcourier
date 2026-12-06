@@ -66,11 +66,23 @@
 		};
 	}
 
+	function mapboxStyleId() {
+		var style = String(cfg.style || 'mapbox://styles/mapbox/dark-v11');
+		var match = style.match(/mapbox:\/\/styles\/(.+)$/);
+		if (match && match[1]) {
+			return match[1];
+		}
+		if (style.indexOf('/') !== -1 && style.indexOf('://') === -1) {
+			return style.replace(/^\/+/, '');
+		}
+		return 'mapbox/dark-v11';
+	}
+
 	function geocodeAddress(address) {
 		if (!address) {
 			return Promise.resolve(null);
 		}
-		if (cfg.provider === 'mapbox' && cfg.token) {
+		if (cfg.token) {
 			var url =
 				'https://api.mapbox.com/geocoding/v5/mapbox.places/' +
 				encodeURIComponent(address) +
@@ -403,12 +415,28 @@
 			scrollWheelZoom: false,
 		}).setView([center[1], center[0]], cfg.zoom || 11);
 
-		L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-			attribution:
-				'&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
-			subdomains: 'abcd',
-			maxZoom: 19,
-		}).addTo(map);
+		if (cfg.token) {
+			L.tileLayer(
+				'https://api.mapbox.com/styles/v1/' +
+					mapboxStyleId() +
+					'/tiles/{z}/{x}/{y}?access_token=' +
+					encodeURIComponent(cfg.token),
+				{
+					attribution:
+						'&copy; <a href="https://www.mapbox.com/about/maps/">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>',
+					tileSize: 512,
+					zoomOffset: -1,
+					maxZoom: 22,
+				}
+			).addTo(map);
+		} else {
+			L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+				attribution:
+					'&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+				subdomains: 'abcd',
+				maxZoom: 19,
+			}).addTo(map);
+		}
 
 		var rangeLayer = null;
 		var freeLayer = null;
